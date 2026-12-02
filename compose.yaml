@@ -1,0 +1,13 @@
+services:
+  menu:
+    build: .
+    restart: unless-stopped
+    environment:
+      PUBLIC_MENU_ORIGIN: ${PUBLIC_MENU_ORIGIN:-}
+      JWT_SECRET: ${JWT_SECRET:?Set a private signing secret}
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - restaurant-data:/data
+volumes:
+  restaurant-data: {}

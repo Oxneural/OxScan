@@ -1,0 +1,427 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import net from "node:net";
+import { spawn, execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { expect, chromium } from "@playwright/test";
+import { PrismaClient } from "@prisma/client";
+import jsQR from "jsqr";
+import sharp from "sharp";
+import bcrypt from "bcryptjs";
+
+const dir = await mkdtemp(path.join(tmpdir(), "menuqr-phase2-"));
+process.env.DATABASE_URL =
+  "file:" + path.join(dir, "test.db").replaceAll("\\", "/");
+process.env.JWT_SECRET = randomUUID() + randomUUID();
+process.env.NODE_ENV = "production";
+const db = new PrismaClient();
+let server, browser;
+const socket = net.createServer();
+await new Promise((resolve) => socket.listen(0, "127.0.0.1", resolve));
+const port = socket.address().port;
+await new Promise((resolve) => socket.close(resolve));
+const base = "http://127.0.0.1:" + port;
+const password = randomUUID();
+try {
+  await writeFile(path.join(dir, "test.db"), "");
+  execFileSync(
+    process.execPath,
+    ["node_modules/prisma/build/index.js", "migrate", "deploy"],
+    { stdio: "pipe" },
+  );
+  const createVenue = (name) =>
+    db.restaurant.create({
+      data: {
+        name,
+        slug: name,
+        categories: {
+          create: {
+            name: "Lunch",
+            slug: "lunch",
+            menuItems: { create: { name: "House thali", price: 100 } },
+          },
+        },
+      },
+      include: { categories: { include: { menuItems: true } } },
+    });
+  const venue = await createVenue("garden"),
+    other = await createVenue("river");
+  const dish = venue.categories[0].menuItems[0];
+  for (const role of ["admin", "reception", "kitchen"])
+    await db.user.create({
+      data: {
+        name: role,
+        email: role + "@example.invalid",
+        role,
+        password: await bcrypt.hash(password, 4),
+        restaurantId: role === "admin" ? null : venue.id,
+      },
+    });
+  server = spawn(
+    process.execPath,
+    [
+      "node_modules/next/dist/bin/next",
+      "start",
+      "-H",
+      "127.0.0.1",
+      "-p",
+      String(port),
+    ],
+    { stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
+  );
+  let log = "";
+  server.stdout.on("data", (d) => (log += d));
+  server.stderr.on("data", (d) => (log += d));
+  await expect
+    .poll(
+      async () => {
+        if (server.exitCode !== null) throw new Error(log);
+        return fetch(base + "/login")
+          .then((r) => r.status)
+          .catch(() => 0);
+      },
+      { timeout: 30000 },
+    )
+    .toBe(200);
+  browser = await chromium.launch({
+    channel: process.env.BROWSER_CHANNEL || "chrome",
+    headless: true,
+  });
+  async function open(role) {
+    const context = await browser.newContext({
+      baseURL: base,
+      viewport: { width: !role ? 320 : role === "reception" ? 768 : 1280, height: 900 },
+    });
+    const page = await context.newPage();
+    if (role) {
+      await page.goto("/login");
+      await page.getByLabel("Email Address").fill(role + "@example.invalid");
+      await page.getByLabel("Password", { exact: true }).fill(password);
+      await page.getByRole("button", { name: "Sign In", exact: true }).click();
+      await page.waitForURL(role === "admin" ? "**/dashboard" : "**/service");
+    }
+    return page;
+  }
+  const admin = await open("admin"),
+    reception = await open("reception"),
+    kitchen = await open("kitchen"),
+    guest = await open();
+  const manage = "/api/dining/manage?restaurant=" + venue.id;
+  await expect(
+    admin.getByText("Super Admin", { exact: true }).first(),
+  ).toBeVisible();
+  await reception.getByText("Table setup and tax", { exact: true }).click();
+  await reception.getByLabel("New table name").fill("Terrace 7");
+  await reception
+    .getByRole("button", { name: "Add table", exact: true })
+    .click();
+  await reception.getByRole("button", { name: "Open session" }).click();
+  await expect(reception.getByText(/Seating code/).first()).toBeVisible();
+  const table = await db.diningTable.findFirstOrThrow({
+    where: { restaurantId: venue.id },
+  });
+  const session = await db.diningSession.findUniqueOrThrow({
+    where: { openTableId: table.id },
+  });
+  const card = await reception.context().newPage();
+  await card.goto("/service/card/" + table.id);
+  const qr = card.getByRole("link", { name: "Download QR" });
+  await expect(qr).toHaveAttribute("href", /^data:image\/png;base64,/);
+  await expect(
+    card.getByRole("heading", { name: "Table Terrace 7" }),
+  ).toBeVisible();
+  const publicPath = "/menu/garden?table=" + table.token;
+  const png = Buffer.from(
+    (await qr.getAttribute("href")).split(",")[1],
+    "base64",
+  );
+  const pixels = await sharp(png)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const decoded = jsQR(
+    new Uint8ClampedArray(pixels.data),
+    pixels.info.width,
+    pixels.info.height,
+  );
+  assert.equal(decoded?.data, base + publicPath);
+  await guest.goto("/menu/garden");
+  await expect(
+    guest.getByRole("button", { name: "Add House thali" }),
+  ).toHaveCount(0);
+  await guest.goto(publicPath);
+  await expect(
+    guest.getByText("Table Terrace 7", { exact: true }),
+  ).toBeVisible();
+  const payload = {
+    restaurantId: venue.id,
+    sessionId: session.id,
+    source: "guest",
+    requestId: randomUUID(),
+    lines: [{ id: dish.id, quantity: 1 }],
+  };
+  assert.equal(
+    (await guest.request.post("/api/orders", { data: payload })).status(),
+    403,
+  );
+  await guest.getByLabel("Seating code from reception").fill(session.joinCode);
+  await guest.getByRole("button", { name: "Join table" }).click();
+  async function order(page) {
+    await page
+      .getByRole("button", { name: "Add House thali", exact: true })
+      .click();
+    await page.getByRole("button", { name: /Review order/ }).click();
+    await expect(page.getByRole("dialog").getByRole("textbox")).toHaveCount(0);
+    await page.getByRole("button", { name: "Send to kitchen" }).click();
+    await expect(
+      page.getByText("Order received", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+  }
+  await order(guest);
+  await expect(
+    kitchen.getByRole("button", { name: "Start preparing" }),
+  ).toBeVisible({ timeout: 12000 });
+  await kitchen.getByRole("button", { name: "Start preparing" }).click();
+  await guest.getByText(/Table orders ·/).click();
+  await expect(guest.getByText(/#.+Preparing/)).toBeVisible();
+  await kitchen.getByRole("button", { name: "Mark ready" }).click();
+  await reception.getByRole("button", { name: "Mark served" }).click();
+  await order(guest);
+  const manual = await reception.context().newPage();
+  await manual.goto(
+    await reception
+      .getByRole("link", { name: "New table order" })
+      .getAttribute("href"),
+  );
+  await order(manual);
+  await guest.getByRole("button", { name: "Request bill" }).click();
+  await expect(reception.getByText(/Bill · .*Requested/)).toBeVisible();
+  // Duplicate retries, foreign dish selection and tenant/role boundaries.
+  const retry = { ...payload, requestId: randomUUID() };
+  const submitted = await guest.request.post("/api/orders", { data: retry });
+  expect(submitted.ok()).toBeTruthy();
+  assert.deepEqual(
+    await (await guest.request.post("/api/orders", { data: retry })).json(),
+    await submitted.json(),
+  );
+  assert.equal(
+    (
+      await guest.request.post("/api/orders", {
+        data: {
+          ...payload,
+          lines: [{ id: other.categories[0].menuItems[0].id, quantity: 1 }],
+        },
+      })
+    ).status(),
+    409,
+  );
+  assert.equal(
+    (
+      await reception.request.get("/api/orders?restaurantId=" + other.id)
+    ).status(),
+    403,
+  );
+  assert.equal(
+    (
+      await kitchen.request.post(manage, {
+        data: { action: "create", label: "Foreign" },
+      })
+    ).status(),
+    403,
+  );
+  assert.equal(
+    (
+      await reception.request.put(
+        "/api/menu/" + other.categories[0].menuItems[0].id,
+        { data: { archived: true } },
+      )
+    ).status(),
+    403,
+  );
+  await reception.getByText(/Bill · .*Requested/).click();
+  await reception.getByLabel("Discount (₹)").fill("20");
+  await reception.getByLabel("Tax (%)", { exact: true }).fill("5");
+  await reception.getByLabel("Payment method").selectOption("UPI");
+  await reception
+    .getByRole("button", { name: "Record payment and close" })
+    .click();
+  await expect(
+    guest.getByText("Ask reception to open your table for ordering."),
+  ).toBeVisible();
+  assert.equal(
+    (await guest.request.post("/api/orders", { data: payload })).status(),
+    409,
+  );
+  const paid = await db.diningSession.findUniqueOrThrow({
+    where: { id: session.id },
+    include: { orders: true },
+  });
+  assert.equal(paid.orders.length, 4);
+  assert.equal(paid.paidPaise, 39900);
+  assert.equal(paid.paymentMethod, "UPI");
+  await reception
+    .getByRole("link", { name: "Order history and invoices" })
+    .click();
+  await reception
+    .getByRole("link", { name: "View consolidated invoice" })
+    .first()
+    .click();
+  await expect(reception.getByText(/Paid by UPI/)).toContainText("399.00");
+  assert.equal(
+    (await kitchen.request.get("/service/invoice/" + session.id)).status(),
+    404,
+  );
+  const command = async (data) =>
+    expect((await reception.request.post(manage, { data })).ok()).toBeTruthy();
+  await command({ action: "rename", tableId: table.id, label: "Courtyard" });
+  await command({ action: "deactivate", tableId: table.id });
+  assert.equal((await guest.request.get(publicPath)).status(), 404);
+  await command({ action: "activate", tableId: table.id });
+  await command({ action: "open", tableId: table.id });
+  assert.equal(
+    (
+      await guest.request.post("/api/dining/join", {
+        data: {
+          token: table.token,
+          restaurantId: venue.id,
+          code: session.joinCode,
+        },
+      })
+    ).status(),
+    403,
+  );
+  assert.equal(
+    (await db.diningTable.findUniqueOrThrow({ where: { id: table.id } })).token,
+    table.token,
+  );
+  const itemPath = "/api/menu/" + dish.id;
+  for (const data of [
+    { archived: true },
+    { archived: false, isAvailable: false },
+    { isAvailable: true },
+  ]) {
+    expect((await reception.request.put(itemPath, { data })).ok()).toBeTruthy();
+    const menu = await (
+      await guest.request.get("/api/menu/public/garden")
+    ).json();
+    assert.equal(
+      menu.restaurant.categories[0].menuItems.length,
+      data.isAvailable === true ? 1 : 0,
+    );
+  }
+  const image = await reception.request.post(
+    "/api/images?restaurant=" + venue.id,
+    { data: await readFile("public/images/placeholder-food.jpg") },
+  );
+  assert.equal(image.status(), 201);
+  assert.equal(
+    (await guest.request.get((await image.json()).url)).headers()[
+      "content-type"
+    ],
+    "image/webp",
+  );
+  // Add and edit a dish through the same editor reception uses in service.
+  await manual.goto("/service/menu/" + venue.id);
+  await manual.getByRole("button", { name: "Add Item", exact: true }).click();
+  await manual.getByPlaceholder("Butter Chicken").fill("Test dal");
+  await manual.getByPlaceholder("280").fill("125.50");
+  await manual
+    .getByLabel("Upload food photo")
+    .setInputFiles("public/images/placeholder-food.jpg");
+  await expect(
+    manual.getByPlaceholder("https://images.unsplash.com/..."),
+  ).toHaveValue(/^\/api\/images\//);
+  await manual
+    .locator("form")
+    .getByRole("button", { name: "Add Item", exact: true })
+    .click();
+  await expect(manual.getByRole("heading", { name: "Test dal" })).toBeVisible();
+  const row = manual
+    .locator(".card")
+    .filter({ has: manual.getByRole("heading", { name: "Test dal" }) });
+  await row.getByTitle("Edit", { exact: true }).click();
+  await manual.getByPlaceholder("280").fill("130");
+  await manual.getByRole("button", { name: "Save Changes" }).click();
+  await expect(row).toContainText("130");
+  await row.getByTitle("Archive", { exact: true }).click();
+  await expect(row).toContainText("Archived");
+  await row.getByTitle("Restore", { exact: true }).click();
+  await expect(row.getByTitle("Archive", { exact: true })).toBeVisible();
+  const invoiceUrl = "/service/invoice/" + session.id;
+  for (const method of ["Cash", "Card"]) {
+    let next = await db.diningSession.findUnique({
+      where: { openTableId: table.id },
+    });
+    if (!next) {
+      await command({ action: "open", tableId: table.id });
+      next = await db.diningSession.findUniqueOrThrow({
+        where: { openTableId: table.id },
+      });
+    }
+    const res = await reception.request.post("/api/orders", {
+      data: {
+        ...payload,
+        source: "reception",
+        sessionId: next.id,
+        requestId: randomUUID(),
+        lines: [{ id: dish.id, quantity: 1, unitPaise: 1 }],
+      },
+    });
+    assert.equal(res.status(), 200);
+    await command({
+      action: "settle",
+      sessionId: next.id,
+      taxBps: 0,
+      discountPaise: 0,
+      expectedTotal: 10000,
+      paymentMethod: method,
+    });
+    assert.equal(
+      (await db.diningSession.findUniqueOrThrow({ where: { id: next.id } }))
+        .paidPaise,
+      10000,
+    );
+  }
+  for (const width of [320, 390, 768, 1280]) {
+    for (const [page, url] of [
+      [admin, "/dashboard"],
+      [reception, "/service"],
+      [kitchen, "/service"],
+      [guest, publicPath],
+      [manual, "/service/menu/" + venue.id],
+      [card, "/service/card/" + table.id],
+      [reception, invoiceUrl],
+      [admin, "/dashboard/analytics"],
+      [admin, "/dashboard/scans"],
+      [admin, "/dashboard/restaurants"],
+    ]) {
+      await page.setViewportSize({ width, height: 850 });
+      await page.goto(url, { waitUntil: "domcontentloaded" });
+      await page.locator("h1,h2,h3").first().waitFor();
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > innerWidth + 1,
+      );
+      assert.equal(overflow, false, url + " overflows at " + width + "px");
+    }
+  }
+  console.log(
+    "PASS isolated four-role workflow, live updates, permanent QR lifecycle, billing, tenant checks, menu availability, image persistence and 40 viewport checks",
+  );
+} finally {
+  await browser?.close();
+  if (server && server.exitCode === null) {
+    const stopped = new Promise((resolve) => server.once("exit", resolve));
+    server.kill();
+    await stopped;
+  }
+  await db.$disconnect();
+  await rm(dir, {
+    recursive: true,
+    force: true,
+    maxRetries: 4,
+    retryDelay: 200,
+  });
+}

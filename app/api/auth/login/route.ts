@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
     const { email, password } = loginSchema.parse(body);
 
     const user = await prisma.user.findUnique({ where: { email } });
-    if (!user) {
+    if (!user || !["admin","reception","kitchen"].includes(user.role)) {
       return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
     }
 

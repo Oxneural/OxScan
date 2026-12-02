@@ -3,7 +3,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
-import Image from "next/image";
+import Image from "@/components/FoodPhoto";
 import {
   Plus,
   ArrowLeft,
@@ -33,6 +33,7 @@ type MenuItem = {
   imageUrl: string | null;
   isVeg: boolean;
   isAvailable: boolean;
+  archived: boolean;
   isFeatured: boolean;
 };
 
@@ -66,6 +67,7 @@ function ItemForm({
   onSave: () => void;
   onClose: () => void;
 }) {
+  const {id:restaurantId}=useParams();
   const [form, setForm] = useState({
     ...emptyItem,
     categoryId,
@@ -85,7 +87,7 @@ function ItemForm({
     setSaving(true);
     setError("");
     try {
-      const payload = { ...form, price: parseFloat(form.price) };
+      const payload = { ...form, description:form.description ?? "",imageUrl:form.imageUrl ?? "", price: parseFloat(form.price) };
       const url = initial?.id ? `/api/menu/${initial.id}` : "/api/menu";
       const method = initial?.id ? "PUT" : "POST";
       const res = await fetch(url, {
@@ -184,7 +186,7 @@ function ItemForm({
           <div>
             <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Image URL</label>
             <input
-              type="url"
+              type="text"
               value={form.imageUrl ?? ""}
               onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
               placeholder="https://images.unsplash.com/..."
@@ -193,6 +195,10 @@ function ItemForm({
           </div>
 
           {/* Toggles */}
+          <label className="block">Upload food photo<input className="input" type="file" accept="image/png,image/webp,image/jpeg" onChange={async e=>{
+            const file=e.target.files?.[0];if(!file)return;setSaving(true);setError("");
+            try{const res=await fetch("/api/images?restaurant="+restaurantId,{method:"POST",body:file});const result=await res.json();if(!res.ok)throw new Error(result.error);setForm(prev=>({...prev,imageUrl:result.url}));}catch(err){setError(err instanceof Error?err.message:"Upload failed.");}finally{setSaving(false);}
+          }}/></label>
           <div className="grid grid-cols-3 gap-3">
             {[
               { key: "isVeg", label: "Veg", activeColor: "bg-green-500" },
@@ -255,10 +261,10 @@ export default function MenuManagePage() {
 
   useEffect(() => { load(); }, [load]);
 
-  async function handleDelete(itemId: string) {
-    if (!confirm("Delete this menu item?")) return;
+  async function handleDelete(itemId: string, archived:boolean) {
+    
     setDeleting(itemId);
-    await fetch(`/api/menu/${itemId}`, { method: "DELETE" });
+    await fetch(`/api/menu/${itemId}`, { method: "PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({archived:!archived}) });
     await load();
     setDeleting(null);
   }
@@ -288,7 +294,7 @@ export default function MenuManagePage() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-3">
           <button
-            onClick={() => router.push("/dashboard/restaurants")}
+            onClick={() => router.back()}
             className="w-9 h-9 rounded-xl flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-all"
           >
             <ArrowLeft className="w-4 h-4 text-slate-600 dark:text-slate-300" />
@@ -388,6 +394,7 @@ export default function MenuManagePage() {
                             Featured
                           </span>
                         )}
+                        {item.archived && <span>Archived</span>}
                         {!item.isAvailable && (
                           <span className="text-[10px] bg-red-100 dark:bg-red-500/20 text-red-500 px-2 py-0.5 rounded-full font-medium">
                             Unavailable
@@ -415,15 +422,15 @@ export default function MenuManagePage() {
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
                       <button
-                        onClick={() => handleDelete(item.id)}
+                        onClick={() => handleDelete(item.id,item.archived)}
                         disabled={deleting === item.id}
                         className="w-8 h-8 rounded-xl flex items-center justify-center bg-red-50 dark:bg-red-500/10 hover:bg-red-100 dark:hover:bg-red-500/20 text-red-500 transition-all disabled:opacity-50"
-                        title="Delete"
+                        title={item.archived?"Restore":"Archive"}
                       >
                         {deleting === item.id ? (
                           <span className="w-3 h-3 border-2 border-red-400 border-t-transparent rounded-full animate-spin" />
                         ) : (
-                          <Trash2 className="w-3.5 h-3.5" />
+                          item.archived?"↶":<Trash2 className="w-3.5 h-3.5" />
                         )}
                       </button>
                     </div>

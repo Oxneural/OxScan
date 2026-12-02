@@ -21,6 +21,9 @@ model User {
 }
 
 model Restaurant {
+  taxBps Int @default(0)
+  images FoodImage[]
+  tables DiningTable[]
   staff User[]
   orders TableOrder[]
   id          String     @id @default(cuid())
@@ -60,6 +63,7 @@ model MenuItem {
   price        Float
   imageUrl     String?
   isVeg        Boolean  @default(true)
+  archived Boolean @default(false)
   isAvailable  Boolean  @default(true)
   isFeatured   Boolean  @default(false)
   spiceLevel   Int?     @default(0)
@@ -96,7 +100,42 @@ model ScanLog {
   scannedAt    DateTime   @default(now())
 }
 
+model DiningTable {
+  id String @id @default(cuid())
+  restaurantId String
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  label String
+  token String @unique
+  active Boolean @default(true)
+  sessions DiningSession[]
+  @@unique([restaurantId, label])
+}
+
+model DiningSession {
+  id String @id @default(cuid())
+  tableId String
+  table DiningTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  // Unique while occupied, null after close. SQLite permits multiple nulls.
+  openTableId String? @unique
+  joinCode String?
+  openedAt DateTime @default(now())
+  closedAt DateTime?
+  billRequested Boolean @default(false)
+  taxBps Int @default(0)
+  discountPaise Int @default(0)
+  paidPaise Int?
+  paymentMethod String?
+  invoiceTable String?
+  invoiceRestaurant String?
+  paidBy String?
+  orders TableOrder[]
+  @@index([tableId, openedAt])
+}
+
 model TableOrder {
+  // Older tickets predate dining sessions and retain their original table label.
+  sessionId String?
+  session DiningSession? @relation(fields: [sessionId], references: [id], onDelete: Restrict)
   id String @id @default(cuid())
   requestId String
   restaurantId String
@@ -117,4 +156,11 @@ model OrderLine {
   dishName String
   unitPaise Int
   quantity Int
+}
+
+model FoodImage {
+  id String @id @default(cuid())
+  restaurantId String
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  webp Bytes
 }

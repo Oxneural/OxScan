@@ -2,12 +2,11 @@
 import { useState, useRef } from "react";
 
 type Dish = { id: string; name: string; price: number };
-export default function Checkout({ dishes, quantities, change, restaurantId, reception, clear }: {
+export default function Checkout({ dishes, quantities, change, restaurantId, reception, sessionId, table, clear }: {
   dishes: Dish[]; quantities: Record<string,number>; change: (id: string, delta: number) => void;
-  restaurantId: string; reception: boolean; clear: () => void;
+  restaurantId: string; sessionId: string; table: string; reception: boolean; clear: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [table, setTable] = useState("");
   const [receipt, setReceipt] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -18,7 +17,7 @@ export default function Checkout({ dishes, quantities, change, restaurantId, rec
   async function submit() {
     setBusy(true); setError("");
     try {
-      const data = { restaurantId, tableLabel: table.trim(), source: reception ? "reception" : "guest", lines: selected.map(d => ({ id: d.id, quantity: quantities[d.id] })) };
+      const data = { restaurantId, sessionId, source: reception ? "reception" : "guest", lines: selected.map(d => ({ id: d.id, quantity: quantities[d.id] })) };
       const payload = JSON.stringify(data);
       if (pending.current.payload !== payload) {
         const bytes = crypto.getRandomValues(new Uint8Array(16)); bytes[6] = bytes[6] & 15 | 64; bytes[8] = bytes[8] & 63 | 128;
@@ -36,10 +35,10 @@ export default function Checkout({ dishes, quantities, change, restaurantId, rec
   if (!open) return <button className="basket-launch" onClick={() => setOpen(true)}>Review order · {count} items · ₹{total}</button>;
   return <div className="basket-overlay"><section className="basket" role="dialog" aria-modal="true" aria-label="Table order">
     {receipt ? <><h2>Order received</h2><p>Ticket #{receipt} for table {table} has been sent to the kitchen.</p>
-      <button className="service-action" onClick={() => { setReceipt(""); setOpen(false); setTable(""); }}>Done</button></> :
+      <button className="service-action" onClick={() => { setReceipt(""); setOpen(false); }}>Done</button></> :
     <><h2>Your order</h2><form onSubmit={e => { e.preventDefault(); void submit(); }}><fieldset disabled={busy}>
       {selected.map(d => <div key={d.id} className="basket-line"><span>{d.name}</span><div><button type="button" aria-label={"Remove one " + d.name} onClick={() => change(d.id,-1)}>−</button> {quantities[d.id]} <button type="button" aria-label={"Add one " + d.name} onClick={() => change(d.id,1)}>+</button></div></div>)}
-      <label>Table number or name<input className="input" required maxLength={32} value={table} onChange={e => setTable(e.target.value)} /></label>
+      <p>Table {table}</p>
       <p className="my-3 font-bold">Total ₹{total.toLocaleString("en-IN")}</p>
       {error && <p role="alert">{error}</p>}
       <div className="flex flex-wrap gap-3"><button type="submit" disabled={!table.trim()} className="service-action">{busy ? "Sending…" : "Send to kitchen"}</button>

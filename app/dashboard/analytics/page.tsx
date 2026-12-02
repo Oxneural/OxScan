@@ -19,7 +19,7 @@ import {
 } from "recharts";
 import { TrendingUp, Smartphone, Monitor, Globe } from "lucide-react";
 
-const COLORS = ["#f97316", "#3b82f6", "#10b981", "#8b5cf6", "#f59e0b", "#ec4899"];
+const COLORS = ["#4D624B", "#B8795B", "#8D9B83", "#576B61", "#9C7655", "#64725D"];
 
 type AnalyticsData = {
   charts: {
@@ -72,8 +72,8 @@ export default function AnalyticsPage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           { label: "Avg Daily Scans", value: avgDaily, sub: "30-day average", icon: TrendingUp, color: "bg-orange-500" },
-          { label: "Mobile Visits", value: data.charts.deviceBreakdown.find(d => d.name === "mobile")?.value || 0, sub: "Via mobile device", icon: Smartphone, color: "bg-blue-500" },
-          { label: "Desktop Visits", value: data.charts.deviceBreakdown.find(d => d.name === "desktop")?.value || 0, sub: "Via desktop", icon: Monitor, color: "bg-emerald-500" },
+          { label: "Mobile Visits", value: data.charts.deviceBreakdown.find(d => d.name === "mobile")?.value || 0, sub: "Via mobile device", icon: Smartphone, color: "bg-[#B8795B]" },
+          { label: "Desktop Visits", value: data.charts.deviceBreakdown.find(d => d.name === "desktop")?.value || 0, sub: "Via desktop", icon: Monitor, color: "bg-[#64725D]" },
           { label: "Countries", value: data.charts.countryBreakdown.length, sub: "Unique countries", icon: Globe, color: "bg-purple-500" },
         ].map(({ label, value, sub, icon: Icon, color }) => (
           <div key={label} className="card p-5">
@@ -99,12 +99,6 @@ export default function AnalyticsPage() {
         <p className="text-xs text-slate-400 mb-5">Daily scans over the last 30 days</p>
         <ResponsiveContainer width="100%" height={280}>
           <AreaChart data={trendData}>
-            <defs>
-              <linearGradient id="scanGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#f97316" stopOpacity={0.2} />
-                <stop offset="95%" stopColor="#f97316" stopOpacity={0} />
-              </linearGradient>
-            </defs>
             <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" strokeOpacity={0.5} />
             <XAxis
               dataKey="date"
@@ -125,9 +119,9 @@ export default function AnalyticsPage() {
             <Area
               type="monotone"
               dataKey="scans"
-              stroke="#f97316"
+              stroke="#4D624B"
               strokeWidth={2.5}
-              fill="url(#scanGrad)"
+              fill="#DCE4D5"
               activeDot={{ r: 5 }}
             />
           </AreaChart>
@@ -235,7 +229,7 @@ export default function AnalyticsPage() {
               <Tooltip
                 contentStyle={{ background: "#1e293b", border: "none", borderRadius: "12px", fontSize: "12px", color: "#f1f5f9" }}
               />
-              <Bar dataKey="scans" radius={[0, 6, 6, 0]} fill="#f97316" />
+              <Bar dataKey="scans" radius={[0, 6, 6, 0]} fill="#4D624B" />
             </BarChart>
           </ResponsiveContainer>
         </div>

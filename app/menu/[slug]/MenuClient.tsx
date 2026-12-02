@@ -3,7 +3,8 @@
 import { useState, useEffect, useRef } from "react";
 import { Search, X, Leaf, Phone, MapPin, ChevronUp, UtensilsCrossed, Flame, Maximize2, Sparkles, QrCode } from "lucide-react";
 import Checkout from "@/components/Checkout";
-import Image from "next/image";
+import Image from "@/components/FoodPhoto";
+import { generateQRCode } from "@/lib/qrcode";
 
 type MenuItem = {
   id: string;
@@ -51,7 +52,7 @@ function VegDot({ isVeg }: { isVeg: boolean }) {
   );
 }
 
-function MenuRow({ item, onImageClick, onAdd, quantity }: { quantity: number; onAdd: () => void; item: MenuItem; onImageClick: (item: MenuItem) => void }) {
+function MenuRow({ item, onImageClick, onAdd, quantity }: { quantity: number; onAdd?: () => void; item: MenuItem; onImageClick: (item: MenuItem) => void }) {
   const displayPrice = `₹${item.price.toLocaleString("en-IN")}`;
 
   return (
@@ -61,10 +62,10 @@ function MenuRow({ item, onImageClick, onAdd, quantity }: { quantity: number; on
     >
       
       {/* Food Image - Left side (only if imageUrl is present) */}
-      {item.imageUrl && (
+      {(
         <div className="w-[90px] h-[90px] sm:w-[110px] sm:h-[110px] rounded-2xl overflow-hidden relative flex-shrink-0 bg-gray-50 border border-gray-100 shadow-2xs self-center">
           <Image
-            src={item.imageUrl}
+            src={item.imageUrl || "/images/placeholder-food.jpg"}
             alt={item.name}
             fill
             sizes="(max-width: 640px) 90px, 110px"
@@ -84,7 +85,7 @@ function MenuRow({ item, onImageClick, onAdd, quantity }: { quantity: number; on
               {item.name}
             </h3>
             {item.isFeatured && (
-              <span className="inline-flex items-center gap-0.5 text-[8px] sm:text-[9px] bg-gradient-to-r from-[#4D624B] to-orange-500 text-white font-bold px-1.5 py-0.5 rounded-full shadow-2xs">
+              <span className="inline-flex items-center gap-0.5 text-[8px] sm:text-[9px] bg-orange-500 text-white font-bold px-1.5 py-0.5 rounded-full shadow-2xs">
                 <Sparkles className="w-2 h-2" />
                 Chef's Pick
               </span>
@@ -104,7 +105,7 @@ function MenuRow({ item, onImageClick, onAdd, quantity }: { quantity: number; on
           )}
         </div>
 
-        <button className="dish-add" aria-label={"Add " + item.name} onClick={e => { e.stopPropagation(); onAdd(); }}>+ Add{quantity > 0 ? " · " + quantity : ""}</button>
+        {onAdd && <button className="dish-add" aria-label={"Add " + item.name} onClick={e => { e.stopPropagation(); onAdd(); }}>+ Add{quantity > 0 ? " · " + quantity : ""}</button>}
         {/* Spice Level badge */}
         {item.spiceLevel !== null && item.spiceLevel > 0 && (
           <div className="mt-1.5 flex gap-0.5 items-center">
@@ -127,7 +128,7 @@ function RestaurantLogo({ src, name }: { src: string | null; name: string }) {
 
   if (!src || error) {
     return (
-      <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#4D624B] to-[#4D624B] flex items-center justify-center flex-shrink-0 shadow-sm border border-[#4D624B]/10">
+      <div className="w-16 h-16 rounded-2xl bg-orange-500 flex items-center justify-center flex-shrink-0 shadow-sm border border-[#4D624B]/10">
         <span className="text-white text-3xl font-black">{name[0]?.toUpperCase()}</span>
       </div>
     );
@@ -146,7 +147,7 @@ function RestaurantLogo({ src, name }: { src: string | null; name: string }) {
   );
 }
 
-export default function MenuClient({ restaurant, reception }: { restaurant: Restaurant; reception: boolean }) {
+export default function MenuClient({ restaurant, reception, seating }: { restaurant: Restaurant; reception: boolean; seating: {id:string;label:string} | null }) {
   const [quantities, setQuantities] = useState<Record<string,number>>({});
   function change(id: string, delta: number) {
     setQuantities(previous => ({ ...previous, [id]: Math.max(0, Math.min(99, (previous[id] || 0) + delta)) }));
@@ -160,13 +161,15 @@ export default function MenuClient({ restaurant, reception }: { restaurant: Rest
   // Share QR Code Modal States
   const [showQrModal, setShowQrModal] = useState(false);
   const [currentUrl, setCurrentUrl] = useState("");
+  const [qrImage,setQrImage]=useState("");
+  useEffect(()=>{if(showQrModal && currentUrl) void generateQRCode(currentUrl).then(setQrImage);},[showQrModal,currentUrl]);
   const [copied, setCopied] = useState(false);
 
   const catRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      setCurrentUrl(window.location.href);
+      setCurrentUrl(window.location.origin + window.location.pathname);
     }
   }, []);
 
@@ -177,22 +180,6 @@ export default function MenuClient({ restaurant, reception }: { restaurant: Rest
       setTimeout(() => setCopied(false), 2000);
     }
   };
-
-  useEffect(() => {
-    if (reception) return;
-    const visitorId =
-      localStorage.getItem("menuqr-visitor") ||
-      (() => {
-        const id = `v-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
-        localStorage.setItem("menuqr-visitor", id);
-        return id;
-      })();
-    fetch("/api/scan", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ restaurantSlug: restaurant.slug, visitorId, referrer: document.referrer || "direct" }),
-    }).catch(() => {});
-  }, [restaurant.slug, reception]);
 
   useEffect(() => {
     const handler = () => setShowScrollTop(window.scrollY > 300);
@@ -235,7 +222,7 @@ export default function MenuClient({ restaurant, reception }: { restaurant: Rest
   const nonVegCount = allItems.filter((i) => !i.isVeg).length;
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-[#F7F6F2] to-[#ECEAE2] text-[#1A1A1A] pb-24 relative overflow-x-hidden selection:bg-[#4D624B]/10 selection:text-[#4D624B] font-sans">
+    <div className="min-h-screen bg-slate-50 text-[#1A1A1A] pb-24 relative overflow-x-hidden selection:bg-[#4D624B]/10 selection:text-[#4D624B] font-sans">
       
       {/* Main Container max-width 1200px */}
       <div className="max-w-[1200px] mx-auto px-4 pt-8 relative z-10">
@@ -318,7 +305,7 @@ export default function MenuClient({ restaurant, reception }: { restaurant: Rest
             </div>
 
             {/* Sticky/Scrollable Category Pills */}
-            <div className="flex gap-2 overflow-x-auto pb-1.5 scrollbar-none scroll-smooth flex-1 justify-start md:justify-end">
+            <div className="flex gap-2 overflow-x-auto pb-1.5 scrollbar-none scroll-smooth flex-1 justify-start md:justify-start">
               <button
                 onClick={() => setActiveCategory("all")}
                 className={`flex-shrink-0 px-4 py-2 rounded-2xl text-xs font-bold transition-all duration-300 border ${
@@ -401,7 +388,7 @@ export default function MenuClient({ restaurant, reception }: { restaurant: Rest
                   {/* Vertical Single-Column stacked list of cards */}
                   <div className="space-y-2.5">
                     {cat.menuItems.map((item) => (
-                      <MenuRow key={item.id} item={item} quantity={quantities[item.id] || 0} onAdd={() => change(item.id,1)} onImageClick={setSelectedItem} />
+                      <MenuRow key={item.id} item={item} quantity={quantities[item.id] || 0} onAdd={seating ? () => change(item.id,1) : undefined} onImageClick={setSelectedItem} />
                     ))}
                   </div>
                 </div>
@@ -434,7 +421,7 @@ export default function MenuClient({ restaurant, reception }: { restaurant: Rest
               <div className="absolute bottom-4 left-4 flex gap-1.5">
                 <VegDot isVeg={selectedItem.isVeg} />
                 {selectedItem.isFeatured && (
-                  <span className="inline-flex items-center gap-0.5 text-[9px] bg-gradient-to-r from-[#4D624B] to-orange-500 text-white font-bold px-2.5 py-0.5 rounded-full shadow-md">
+                  <span className="inline-flex items-center gap-0.5 text-[9px] bg-orange-500 text-white font-bold px-2.5 py-0.5 rounded-full shadow-md">
                     <Sparkles className="w-2.5 h-2.5" />
                     Chef's Pick
                   </span>
@@ -497,10 +484,10 @@ export default function MenuClient({ restaurant, reception }: { restaurant: Rest
             </div>
 
             <div className="bg-gray-50 rounded-2xl p-4 my-5 flex items-center justify-center min-h-[220px] border border-gray-100">
-              {currentUrl ? (
+              {qrImage ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(currentUrl)}`}
+                  src={qrImage}
                   alt="Restaurant Menu QR Code"
                   className="w-48 h-48 object-contain"
                 />
@@ -522,12 +509,12 @@ export default function MenuClient({ restaurant, reception }: { restaurant: Rest
         </div>
       )}
 
-      <Checkout dishes={allItems} quantities={quantities} change={change} restaurantId={restaurant.id} reception={reception} clear={() => setQuantities({})} />
+      {seating && <Checkout sessionId={seating.id} table={seating.label} dishes={allItems} quantities={quantities} change={change} restaurantId={restaurant.id} reception={reception} clear={() => setQuantities({})} />}
       {/* Scroll to top */}
       {showScrollTop && !Object.values(quantities).some(Boolean) && (
         <button
           onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-          className="fixed bottom-6 right-4 z-40 bg-gradient-to-r from-[#4D624B] to-[#4D624B] text-white w-12 h-12 rounded-full shadow-md hover:shadow-lg hover:scale-105 active:scale-95 transition-all flex items-center justify-center cursor-pointer border border-white/10"
+          className="fixed bottom-6 right-4 z-40 bg-orange-500 text-white w-12 h-12 rounded-full shadow-md hover:shadow-lg hover:scale-105 active:scale-95 transition-all flex items-center justify-center cursor-pointer border border-white/10"
         >
           <ChevronUp className="w-6 h-6" />
         </button>

@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+
 import { useCallback, useEffect, useState } from "react";
 
 type Ticket = { id: string; tableLabel: string; source: string; status: string; createdAt: string; lines: { id: string; dishName: string; quantity: number; unitPaise: number }[] };
@@ -19,7 +19,7 @@ export default function Board({ restaurant, role }: { restaurant: { id: string; 
       setTickets(await res.json()); setError("");
     } catch { setError("Could not refresh tickets. Check your connection or sign in again."); }
   }, [restaurant.id]);
-  useEffect(() => { void refresh(); const timer = setInterval(refresh, 5000); return () => clearInterval(timer); }, [refresh]);
+  useEffect(() => { void refresh(); window.addEventListener("tickets-changed",refresh); return () => window.removeEventListener("tickets-changed",refresh); }, [refresh]);
   async function advance(t: Ticket) {
     setBusy(t.id);
     try {
@@ -30,7 +30,7 @@ export default function Board({ restaurant, role }: { restaurant: { id: string; 
     finally { setBusy(""); }
   }
   return <>
-    <div className="service-tools"><h2>{restaurant.name}</h2>{role !== "kitchen" && <Link className="service-action" href={"/menu/" + restaurant.slug + "?service=reception"}>New table order</Link>}</div>
+    <div className="service-tools"><h2>{restaurant.name}</h2></div>
     {error && <p role="alert">{error}</p>}
     {tickets === null ? <p>Loading tickets…</p> : <div className="ticket-board">{stages.map((stage, i) =>
       <section className="ticket-lane" key={stage}><h3>{stage} <span>{tickets.filter(t => t.status === stage).length}</span></h3>

@@ -31,7 +31,7 @@ import {
 } from "recharts";
 import { formatDateShort, formatTimeOnly } from "@/lib/utils";
 
-const CHART_COLORS = ["#f97316", "#3b82f6", "#10b981", "#8b5cf6", "#f59e0b", "#ec4899"];
+const CHART_COLORS = ["#4D624B", "#B8795B", "#8D9B83", "#576B61", "#9C7655", "#64725D"];
 
 type Stats = {
   totalRestaurants: number;
@@ -161,7 +161,7 @@ export default function DashboardPage() {
           label="Restaurants"
           value={stats.totalRestaurants}
           sub="Total active"
-          color="bg-violet-500"
+          color="bg-[#4D624B]"
         />
         <StatCard
           icon={ScanLine}
@@ -175,21 +175,21 @@ export default function DashboardPage() {
           label="Today"
           value={stats.dailyScans}
           sub="Scans today"
-          color="bg-blue-500"
+          color="bg-[#B8795B]"
         />
         <StatCard
           icon={CalendarDays}
           label="This Week"
           value={stats.weeklyScans}
           sub="Last 7 days"
-          color="bg-emerald-500"
+          color="bg-[#64725D]"
         />
         <StatCard
           icon={Globe}
           label="This Month"
           value={stats.monthlyScans}
           sub="Current month"
-          color="bg-pink-500"
+          color="bg-[#576B61]"
         />
       </div>
 
@@ -228,10 +228,10 @@ export default function DashboardPage() {
               <Line
                 type="monotone"
                 dataKey="scans"
-                stroke="#f97316"
+                stroke="#4D624B"
                 strokeWidth={2.5}
                 dot={false}
-                activeDot={{ r: 5, fill: "#f97316" }}
+                activeDot={{ r: 5, fill: "#4D624B" }}
               />
             </LineChart>
           </ResponsiveContainer>

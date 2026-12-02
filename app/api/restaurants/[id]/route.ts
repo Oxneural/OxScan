@@ -1,7 +1,7 @@
 // app/api/restaurants/[id]/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getAdminSession } from "@/lib/staff";
+import { canServe,currentStaff,getAdminSession } from "@/lib/staff";
 import { z } from "zod";
 
 const updateSchema = z.object({
@@ -18,10 +18,8 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await getAdminSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
   const { id } = await params;
+  if (!canServe(await currentStaff(),id,["reception"])) return NextResponse.json({error:"Access denied."},{status:403});
   const restaurant = await prisma.restaurant.findUnique({
     where: { id },
     include: {

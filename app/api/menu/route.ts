@@ -1,7 +1,8 @@
 // app/api/menu/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getAdminSession } from "@/lib/staff";
+import { changed } from "@/lib/service-events";
+import { currentStaff, canServe, getAdminSession } from "@/lib/staff";
 import { z } from "zod";
 
 const createSchema = z.object({
@@ -18,7 +19,8 @@ const createSchema = z.object({
 
 export async function GET(request: NextRequest) {
   const session = await getAdminSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!session)
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { searchParams } = new URL(request.url);
   const categoryId = searchParams.get("categoryId");
@@ -38,19 +40,31 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await getAdminSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
   try {
     const body = await request.json();
     const data = createSchema.parse(body);
 
+    const category = await prisma.category.findUnique({
+      where: { id: data.categoryId },
+    });
+    if (
+      !category ||
+      !canServe(await currentStaff(), category.restaurantId, ["reception"])
+    )
+      return NextResponse.json({ error: "Access denied." }, { status: 403 });
     const item = await prisma.menuItem.create({ data });
+    changed(category.restaurantId, undefined, true);
     return NextResponse.json({ item }, { status: 201 });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: "Validation failed", details: error.errors }, { status: 400 });
+      return NextResponse.json(
+        { error: "Validation failed", details: error.errors },
+        { status: 400 },
+      );
     }
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Internal server error" },
+      { status: 500 },
+    );
   }
 }

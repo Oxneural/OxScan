@@ -38,8 +38,6 @@ export async function POST(request: NextRequest) {
         restaurantId: restaurant.id,
         visitorId,
         ipAddress: ip,
-        country: "India", // In production, use IP geolocation service
-        city: "Mumbai",
         deviceType,
         browser,
         os,

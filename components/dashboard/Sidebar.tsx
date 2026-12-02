@@ -51,7 +51,7 @@ export default function DashboardSidebar() {
             <p className="font-display font-bold text-slate-900 dark:text-white text-base leading-tight">
               MenuQR
             </p>
-            <p className="text-[10px] text-slate-400 font-medium">Admin Dashboard</p>
+            <p className="text-[10px] text-slate-400 font-medium">Super Admin</p>
           </div>
         </Link>
       </div>

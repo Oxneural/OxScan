@@ -1,20 +1,32 @@
 # 🍽️ MenuQR — QR Code Restaurant Menu System
 
-A full-stack production-grade digital menu platform. Restaurant owners place QR codes on tables; customers scan to view menus instantly. Every scan is tracked in the developer dashboard.
+A web-based restaurant menu, table ordering and billing application.
 
 ---
 
-## Restaurant service
+## Table service
 
-Guests open a restaurant QR menu, add dishes, review quantities and enter their table number or name. The confirmation shows their kitchen ticket number. Reception can enter an order through **New table order** on the service board.
+1. Sign in to the service desk. Super Admin selects a restaurant and creates its Reception and Kitchen accounts. Existing administrators retain the internal role value `admin`.
+2. In **Table setup and tax**, create a table. **Print or download QR** produces a restaurant-labelled table card and a downloadable PNG. Print from the customer-accessible origin or set `PUBLIC_MENU_ORIGIN` to the public HTTPS address before printing. A changing hostname or restaurant slug changes the address printed on the card. Dish edits, price changes, availability changes, and table renames preserve the token.
+3. Reception opens a seating and gives its code to guests in person. The QR selects the table automatically. Entering the seating code grants that browser access to the current session. The generic menu supports browsing. Reception can also choose **New table order** on an occupied table.
+4. Kitchen advances tickets through Received, Preparing and Ready. Reception marks tickets Served. Guests can track table orders, order again, and request the bill. The service board and customer menu subscribe to server-sent events. Reconnection reloads current data.
+5. Reception reviews the consolidated subtotal, discount in rupees, and tax percentage. Tax applies after the discount, rounded to the nearest paise. The restaurant default applies to newly opened sessions. **Record payment and close** records Cash, UPI or Card, freezes the paid invoice and revokes guest ordering in one transaction. **Close empty session** releases a table with no orders.
+6. Use **Order history and invoices** to find earlier tickets and print a paid invoice. Older tickets keep their original table labels. Their historical session membership is unknown.
+7. **Edit menu** supports create, edit, availability, archive and restore. Upload JPEG, PNG or WebP photos up to 5 MB and 24 megapixels. The server resizes to at most 1000 pixels per side, encodes WebP, and stores the result with the SQLite data. Back up the database to preserve both bills and uploaded photos.
 
-Administrators open **Dashboard → Restaurant service**, choose a restaurant and expand **Add staff** to create reception or kitchen accounts. Staff sign in at `/login` and see their assigned restaurant. Kitchen staff move tickets from Received to Preparing to Ready. Reception marks them Served. The board refreshes every five seconds.
+## Configuration, migration and hosting
 
-## Local configuration and hosting
+Set `DATABASE_URL="file:./dev.db"` and a private random `JWT_SECRET` in the local environment. Generate a signing secret with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Use HTTPS for production cookies. The local database in this workspace has both migrations applied.
 
-Set `DATABASE_URL="file:./dev.db"` and a random `JWT_SECRET` in the project’s local `.env`. For a new secret, run `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. The existing extracted database already contains menus. Seeding is intended for disposable demo data.
+For a database at commit `57557f2` managed by `db push`, back it up, run `npx prisma migrate resolve --applied 0001_baseline` once, then `npm run db:migrate`. On a new database, run `npm run db:migrate` directly. The Phase 2 migration adds tables and columns and preserves existing ticket lines and prices.
 
-Run a single Node.js server with persistent, writable storage for SQLite. A free-tier Linux VM with a persistent volume can support this architecture, subject to regional capacity. Set the database URL to an absolute path on that volume, use HTTPS for production session cookies, and replace the local demo administrator credentials before exposing the application. [Oracle Always Free compute and storage](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
+The supplied Compose configuration runs **one Node process** on loopback port 3000 with a named volume mounted at `/data`. Set `JWT_SECRET` and optionally `PUBLIC_MENU_ORIGIN`, then use `docker compose up --build -d`. On an empty installation, run `docker compose exec menu node scripts/first-admin.mjs your-email@example.com` once and save the generated password. Create restaurants in the admin dashboard. Put an HTTPS reverse proxy in front of port 3000, disable buffering for `/api/events`, and keep the volume across container replacements. Seed credentials are for disposable local demos.
+
+A single VM with durable disk fits the current SQLite, native image processing and in-process event delivery design. Oracle documents an Always Free VM and volume allowance, subject to regional capacity. Cloudflare Workers has request-scoped temporary files, and Supabase Free supplies Postgres. Either managed architecture would require a storage or runtime adaptation. Local production-mode tests cover the Node/SQLite configuration. Docker and public-cloud execution require separate validation. [Oracle Always Free resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) · [Cloudflare filesystem behavior](https://developers.cloudflare.com/changelog/post/2025-08-15-nodejs-fs/) · [Supabase Free limits](https://supabase.com/pricing)
+
+## Verification
+
+Run `npm ci`, `npm run build`, then `npm run test:dining` with Google Chrome installed. For Edge set `BROWSER_CHANNEL=msedge`. The suite starts its own loopback production server, deploys migrations to a disposable database, creates separate browser contexts and removes its test data after execution. See [Phase 2 audit](docs/phase-2-audit.md) for coverage.
 
 ## 🚀 Quick Start
 
@@ -23,7 +35,7 @@ Run a single Node.js server with persistent, writable storage for SQLite. A free
 npm ci
 
 # 2. Apply the schema to the existing local database
-npm run db:push
+npm run db:migrate
 
 # Optional, for a new empty demo database only
 # npm run db:seed

@@ -26,8 +26,8 @@ const config: Config = {
         },
       },
       fontFamily: {
-        sans: ["Inter", "system-ui", "sans-serif"],
-        display: ["Plus Jakarta Sans", "Inter", "system-ui", "sans-serif"],
+        sans: ["DM Sans Variable", "system-ui", "sans-serif"],
+        display: ["Lora Variable", "Georgia", "serif"],
       },
     },
   },

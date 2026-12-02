@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 
 export async function GET(
   _request: NextRequest,
-  { params }: { params: Promise<{ slug: string }> }
+  { params }: { params: Promise<{ slug: string }> },
 ) {
   const { slug } = await params;
 
@@ -14,7 +14,7 @@ export async function GET(
       categories: {
         include: {
           menuItems: {
-            where: { isAvailable: true },
+            where: { archived: false, isAvailable: true },
             orderBy: [{ isFeatured: "desc" }, { name: "asc" }],
           },
         },
@@ -24,7 +24,10 @@ export async function GET(
   });
 
   if (!restaurant) {
-    return NextResponse.json({ error: "Restaurant not found" }, { status: 404 });
+    return NextResponse.json(
+      { error: "Restaurant not found" },
+      { status: 404 },
+    );
   }
 
   return NextResponse.json({ restaurant });
