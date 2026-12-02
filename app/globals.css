@@ -119,3 +119,10 @@ summary {cursor:pointer;font-weight:550}
 .print-sheet td,.print-sheet th {padding:.35rem .2rem;border-bottom:1px solid #dce4d5;text-align:left}
 .print-sheet p {margin:.5rem 0}
 @media print {.no-print {display:none!important} .print-sheet {margin:0 auto} body {background:white}}
+.sales-table {width:min(100%,42rem);border-collapse:collapse;font-variant-numeric:tabular-nums}
+.sales-table th,.sales-table td {padding:.75rem .35rem;text-align:left;border-bottom:1px solid #dce4d5}
+.sales-table tfoot {background:#eceae2}
+.ticket {border:0;border-bottom:1px solid #cbd2c4;border-radius:0;margin-top:0;padding:1rem .25rem;background:transparent}
+.ticket .service-action,.dish-add,.basket-launch {min-height:44px}
+.service-shell h1 {font-size:clamp(1.9rem,4vw,2.8rem)}
+.menu-dish {border:0;border-bottom:1px solid #dce4d5;border-radius:0;background:transparent;box-shadow:none;transform:none}

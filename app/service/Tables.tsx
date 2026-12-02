@@ -128,6 +128,7 @@ export default function Tables({
       <h2>Tables and billing</h2>
       <div className="inline-form">
         <Link href={"/service/menu/" + restaurant.id}>Edit menu</Link>
+        <Link href={"/service/sales/" + restaurant.id}>Sales report</Link>
         <Link href={"/service/history/" + restaurant.id}>
           Order history and invoices
         </Link>

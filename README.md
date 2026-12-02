@@ -179,3 +179,5 @@ npm run dev           # Start dev server
 npm run build         # Production build
 npm run start         # Start production server
 ```
+
+See the [Linux deployment and recovery guide](docs/deployment.md) for HTTPS, health checks, backups and restore. Open **Sales report** from Restaurant service for daily and monthly paid invoice totals by Cash, UPI and Card in India Standard Time.

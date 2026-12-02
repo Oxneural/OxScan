@@ -1,3 +1,4 @@
+import { mkdir } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -59,32 +60,35 @@ try {
         restaurantId: role === "admin" ? null : venue.id,
       },
     });
-  server = spawn(
-    process.execPath,
-    [
-      "node_modules/next/dist/bin/next",
-      "start",
-      "-H",
-      "127.0.0.1",
-      "-p",
-      String(port),
-    ],
-    { stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
-  );
-  let log = "";
-  server.stdout.on("data", (d) => (log += d));
-  server.stderr.on("data", (d) => (log += d));
-  await expect
-    .poll(
-      async () => {
-        if (server.exitCode !== null) throw new Error(log);
-        return fetch(base + "/login")
-          .then((r) => r.status)
-          .catch(() => 0);
-      },
-      { timeout: 30000 },
-    )
-    .toBe(200);
+  async function startServer() {
+    server = spawn(
+      process.execPath,
+      [
+        "node_modules/next/dist/bin/next",
+        "start",
+        "-H",
+        "127.0.0.1",
+        "-p",
+        String(port),
+      ],
+      { stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
+    );
+    let log = "";
+    server.stdout.on("data", (d) => (log += d));
+    server.stderr.on("data", (d) => (log += d));
+    await expect
+      .poll(
+        async () => {
+          if (server.exitCode !== null) throw new Error(log);
+          return fetch(base + "/login")
+            .then((r) => r.status)
+            .catch(() => 0);
+        },
+        { timeout: 30000 },
+      )
+      .toBe(200);
+  }
+  await startServer();
   browser = await chromium.launch({
     channel: process.env.BROWSER_CHANNEL || "chrome",
     headless: true,
@@ -317,8 +321,9 @@ try {
     { data: await readFile("public/images/placeholder-food.jpg") },
   );
   assert.equal(image.status(), 201);
+  const photoUrl = (await image.json()).url;
   assert.equal(
-    (await guest.request.get((await image.json()).url)).headers()[
+    (await guest.request.get(photoUrl)).headers()[
       "content-type"
     ],
     "image/webp",
@@ -385,6 +390,18 @@ try {
       10000,
     );
   }
+  const sales = "/service/sales/" + venue.id;
+  for (const period of ["day", "month"]) {
+    await reception.goto(sales + "?period=" + period);
+    await expect(reception.getByRole("row", {name:/UPI/})).toContainText("399.00");
+    await expect(reception.getByRole("row", {name:/Cash/})).toContainText("100.00");
+    await expect(reception.getByRole("row", {name:/Card/})).toContainText("100.00");
+  }
+  assert.equal((await kitchen.request.get(sales)).status(),404);
+  assert.equal((await reception.request.get("/service/sales/"+other.id)).status(),404);
+  assert.equal((await guest.request.get("/api/health")).status(),200);
+  const screenshotDir = process.env.MENUQR_SCREENSHOTS;
+  if (screenshotDir) await mkdir(screenshotDir, {recursive:true});
   for (const width of [320, 390, 768, 1280]) {
     for (const [page, url] of [
       [admin, "/dashboard"],
@@ -398,6 +415,7 @@ try {
       [admin, "/dashboard/scans"],
       [admin, "/dashboard/restaurants"],
     ]) {
+      if (screenshotDir) await page.emulateMedia({media:url.startsWith("/service/invoice/")?"print":"screen"});
       await page.setViewportSize({ width, height: 850 });
       await page.goto(url, { waitUntil: "domcontentloaded" });
       await page.locator("h1,h2,h3").first().waitFor();
@@ -405,8 +423,21 @@ try {
         () => document.documentElement.scrollWidth > innerWidth + 1,
       );
       assert.equal(overflow, false, url + " overflows at " + width + "px");
+      if (screenshotDir) {
+        await page.evaluate(() => document.fonts.ready);
+        const name = url.includes("?") ? "customer" : url === "/service" ? (page === kitchen ? "kitchen" : "reception") : url.split("/").filter(Boolean).slice(0,2).join("-");
+        await page.screenshot({path:path.join(screenshotDir,name+"-"+width+".png")});
+      }
     }
   }
+  const stopped = new Promise(resolve => server.once("exit", resolve));
+  server.kill();
+  await stopped;
+  await startServer();
+  assert.equal((await reception.request.get(invoiceUrl)).status(), 200);
+  assert.equal((await guest.request.get(photoUrl)).headers()["content-type"], "image/webp");
+  assert.equal((await guest.request.get("/api/health")).status(), 200);
+  console.log("PASS production process restart preserves invoice, image, and staff session");
   console.log(
     "PASS isolated four-role workflow, live updates, permanent QR lifecycle, billing, tenant checks, menu availability, image persistence and 40 viewport checks",
   );

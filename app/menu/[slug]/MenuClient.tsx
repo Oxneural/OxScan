@@ -58,7 +58,7 @@ function MenuRow({ item, onImageClick, onAdd, quantity }: { quantity: number; on
   return (
     <div 
       onClick={() => onImageClick(item)}
-      className="flex gap-3.5 sm:gap-4 p-3 bg-white rounded-2xl border border-black/[0.03] shadow-[0_4px_18px_rgba(0,0,0,0.01)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.02)] hover:-translate-y-0.5 transition-all duration-300 group relative overflow-hidden items-center cursor-pointer"
+      className="menu-dish flex gap-3.5 sm:gap-4 p-3 bg-white rounded-2xl border border-black/[0.03] shadow-[0_4px_18px_rgba(0,0,0,0.01)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.02)] hover:-translate-y-0.5 transition-all duration-300 group relative overflow-hidden items-center cursor-pointer"
     >
       
       {/* Food Image - Left side (only if imageUrl is present) */}
