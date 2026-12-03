@@ -2,9 +2,9 @@ import { randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
+import { serializable } from "@/lib/prisma";
 import { bill } from "@/lib/bill";
-import { changed } from "@/lib/service-events";
+
 import { currentStaff, canServe } from "@/lib/staff";
 
 const label = z.string().trim().min(1).max(32);
@@ -45,8 +45,7 @@ export async function POST(req: NextRequest) {
     );
   const action = input.data;
   try {
-    let affectedSession: string | undefined;
-    await prisma.$transaction(async (tx) => {
+    await serializable(async (tx) => {
       const restaurant = await tx.restaurant.findFirst({
         where: { id, isActive: true },
       });
@@ -99,7 +98,6 @@ export async function POST(req: NextRequest) {
                 ? { label: action.label }
                 : { active: action.action === "activate" },
           });
-          affectedSession = open?.id;
         }
         return;
       }
@@ -145,9 +143,8 @@ export async function POST(req: NextRequest) {
           },
         });
       }
-      affectedSession = session.id;
     });
-    changed(id, affectedSession, true);
+
     return NextResponse.json({ ok: true });
   } catch (e) {
     if (

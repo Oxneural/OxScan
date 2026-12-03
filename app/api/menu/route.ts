@@ -1,7 +1,7 @@
 // app/api/menu/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { changed } from "@/lib/service-events";
+
 import { currentStaff, canServe, getAdminSession } from "@/lib/staff";
 import { z } from "zod";
 
@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
     )
       return NextResponse.json({ error: "Access denied." }, { status: 403 });
     const item = await prisma.menuItem.create({ data });
-    changed(category.restaurantId, undefined, true);
+
     return NextResponse.json({ item }, { status: 201 });
   } catch (error) {
     if (error instanceof z.ZodError) {

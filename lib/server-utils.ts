@@ -2,6 +2,7 @@ import os from "os";
 import { NextRequest } from "next/server";
 
 export function getLocalAppUrl(request: NextRequest): string {
+  if (process.env.PUBLIC_MENU_ORIGIN) return new URL(process.env.PUBLIC_MENU_ORIGIN).origin;
   const hostHeader = request.headers.get("host") || "localhost:5000";
   const proto = request.headers.get("x-forwarded-proto") || "http";
   const cleanProto = proto.endsWith(":") ? proto : `${proto}:`;

@@ -8,6 +8,6 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build && mkdir -p /data && chown -R node:node /data /app/.next
 USER node
-ENV NODE_ENV=production DATABASE_URL=file:/data/menu.db PORT=3000
+ENV NODE_ENV=production PORT=3000
 EXPOSE 3000
-CMD ["sh","-c","touch /data/menu.db && npm run db:migrate && exec node node_modules/next/dist/bin/next start -H 0.0.0.0 -p 3000"]
+CMD ["sh","-c","npm run db:migrate && exec node node_modules/next/dist/bin/next start -H 0.0.0.0 -p 3000"]

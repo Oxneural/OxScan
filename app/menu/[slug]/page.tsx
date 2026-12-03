@@ -55,7 +55,7 @@ export default async function MenuPage({ params, searchParams }: { params: Promi
   }) : null;
   return <>
     <ScanVisit slug={slug} reception={reception} />
-    <LiveUpdates restaurant={restaurant.id} staff={reception} session={session?.id} />
+    <LiveUpdates />
     <section className="dining-strip">
       <strong>{table ? "Table " + table.label : "Browse menu"}</strong>
       {!table && <p>Scan the QR at your table to place an order.</p>}

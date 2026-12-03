@@ -1,7 +1,7 @@
 // app/api/menu/[id]/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { changed } from "@/lib/service-events";
+
 import { currentStaff, canServe } from "@/lib/staff";
 import { z } from "zod";
 
@@ -52,7 +52,7 @@ export async function PUT(
     where: { id },
     data: parsed.data,
   });
-  changed(item.category.restaurantId, undefined, true);
+
   return NextResponse.json({ item: updated });
 }
 
@@ -71,6 +71,6 @@ export async function DELETE(
   )
     return NextResponse.json({ error: "Access denied." }, { status: 403 });
   await prisma.menuItem.update({ where: { id }, data: { archived: true } });
-  changed(item.category.restaurantId, undefined, true);
+
   return NextResponse.json({ success: true });
 }

@@ -1,20 +1,26 @@
 import { mkdir } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import net from "node:net";
 import { spawn, execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { expect, chromium } from "@playwright/test";
+import { expect as baseExpect, chromium } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import jsQR from "jsqr";
 import sharp from "sharp";
 import bcrypt from "bcryptjs";
 
+const expect = baseExpect.configure({ timeout: 15000 });
 const dir = await mkdtemp(path.join(tmpdir(), "menuqr-phase2-"));
-process.env.DATABASE_URL =
-  "file:" + path.join(dir, "test.db").replaceAll("\\", "/");
+const testDatabase = process.env.TEST_DATABASE_URL;
+if (!testDatabase) throw new Error("Set TEST_DATABASE_URL to a disposable PostgreSQL instance.");
+const isolatedUrl = new URL(testDatabase);
+const schema = "menuqr_test_" + randomUUID().replaceAll("-", "");
+isolatedUrl.searchParams.set("schema", schema);
+process.env.DATABASE_URL = isolatedUrl.href;
+process.env.DIRECT_URL = isolatedUrl.href;
 process.env.JWT_SECRET = randomUUID() + randomUUID();
 process.env.NODE_ENV = "production";
 const db = new PrismaClient();
@@ -26,7 +32,6 @@ await new Promise((resolve) => socket.close(resolve));
 const base = "http://127.0.0.1:" + port;
 const password = randomUUID();
 try {
-  await writeFile(path.join(dir, "test.db"), "");
   execFileSync(
     process.execPath,
     ["node_modules/prisma/build/index.js", "migrate", "deploy"],
@@ -209,12 +214,13 @@ try {
   await expect(reception.getByText(/Bill · .*Requested/)).toBeVisible();
   // Duplicate retries, foreign dish selection and tenant/role boundaries.
   const retry = { ...payload, requestId: randomUUID() };
-  const submitted = await guest.request.post("/api/orders", { data: retry });
+  const [submitted, duplicate] = await Promise.all([
+    guest.request.post("/api/orders", { data: retry }),
+    guest.request.post("/api/orders", { data: retry }),
+  ]);
   expect(submitted.ok()).toBeTruthy();
-  assert.deepEqual(
-    await (await guest.request.post("/api/orders", { data: retry })).json(),
-    await submitted.json(),
-  );
+  expect(duplicate.ok()).toBeTruthy();
+  assert.deepEqual(await duplicate.json(), await submitted.json());
   assert.equal(
     (
       await guest.request.post("/api/orders", {
@@ -253,9 +259,12 @@ try {
   await reception.getByLabel("Discount (₹)").fill("20");
   await reception.getByLabel("Tax (%)", { exact: true }).fill("5");
   await reception.getByLabel("Payment method").selectOption("UPI");
+  await expect(reception.getByText("Subtotal ₹400.00", { exact: true })).toBeVisible();
   await reception
     .getByRole("button", { name: "Record payment and close" })
     .click();
+  await expect(reception.getByRole("button", { name: "Open session" })).toBeVisible();
+  await guest.bringToFront();
   await expect(
     guest.getByText("Ask reception to open your table for ordering."),
   ).toBeVisible();
@@ -394,6 +403,16 @@ try {
       10000,
     );
   }
+  await command({action:"open",tableId:table.id});
+  const racing = await db.diningSession.findUniqueOrThrow({where:{openTableId:table.id}});
+  const [placing, closing] = await Promise.all([
+    reception.request.post("/api/orders",{data:{...payload,source:"reception",sessionId:racing.id,requestId:randomUUID()}}),
+    reception.request.post(manage,{data:{action:"closeEmpty",sessionId:racing.id}}),
+  ]);
+  assert.deepEqual([placing.status(),closing.status()].sort(),[200,409]);
+  const result = await db.diningSession.findUniqueOrThrow({where:{id:racing.id},include:{orders:true}});
+  assert.equal(result.closedAt ? result.orders.length : 0,0);
+
   const sales = "/service/sales/" + venue.id;
   for (const period of ["day", "month"]) {
     await reception.goto(sales + "?period=" + period);
@@ -452,6 +471,7 @@ try {
     server.kill();
     await stopped;
   }
+  await db.$executeRawUnsafe('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE');
   await db.$disconnect();
   await rm(dir, {
     recursive: true,

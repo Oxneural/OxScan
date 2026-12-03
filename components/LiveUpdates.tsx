@@ -1,28 +1,28 @@
 "use client";
+
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-export default function LiveUpdates({
-  restaurant,
-  staff = false,
-  session = "",
-}: {
-  restaurant: string;
-  staff?: boolean;
-  session?: string;
-}) {
+
+export default function LiveUpdates() {
   const router = useRouter();
+
   useEffect(() => {
-    const stream = new EventSource(
-      "/api/events?restaurant=" +
-        encodeURIComponent(restaurant) +
-        "&view=" +
-        (staff ? "staff" : "menu"),
-    );
-    stream.onmessage = () => {
+    function refresh() {
+      if (document.visibilityState !== "visible") return;
       router.refresh();
       window.dispatchEvent(new Event("tickets-changed"));
+    }
+
+    const timer = window.setInterval(refresh, 6000);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("online", refresh);
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("online", refresh);
     };
-    return () => stream.close();
-  }, [restaurant, staff, session, router]);
+  }, [router]);
+
   return null;
 }

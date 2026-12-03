@@ -6,7 +6,7 @@ export async function POST(req: NextRequest) {
   const restaurantId = req.nextUrl.searchParams.get("restaurant") || "";
   if (!canServe(await currentStaff(), restaurantId, ["reception"]))
     return NextResponse.json({ error: "Access denied." }, { status: 403 });
-  const limit = 5 * 1024 * 1024;
+  const limit = 4 * 1024 * 1024;
   const reader = req.body?.getReader();
   if (!reader)
     return NextResponse.json({ error: "Choose a photo." }, { status: 400 });
@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
     if (length > limit) {
       await reader.cancel();
       return NextResponse.json(
-        { error: "Choose a photo under 5 MB." },
+        { error: "Choose a photo under 4 MiB." },
         { status: 413 },
       );
     }

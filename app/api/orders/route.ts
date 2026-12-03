@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
+import { prisma, serializable } from "@/lib/prisma";
 import { canServe, currentStaff } from "@/lib/staff";
 
 import { guestSession } from "@/lib/dining";
-import { changed } from "@/lib/service-events";
+
 
 const error = (message: string, status: number) =>
   NextResponse.json({ error: message }, { status });
@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
   const ids = lines.map((line) => line.id);
   if (new Set(ids).size !== ids.length)
     return error("Combine duplicate dishes.", 400);
-  const order = await prisma.$transaction(async (tx) => {
+  const order = await serializable(async (tx) => {
     const session = await tx.diningSession.findFirst({
       where: {
         id: sessionId,
@@ -80,8 +80,7 @@ export async function POST(request: NextRequest) {
         lines: { create: snapshots },
       },
     });
-  });
-  if (order) changed(restaurantId, sessionId);
+  }, { retryUnique: true });
   return order
     ? NextResponse.json({ id: order.id })
     : error(
@@ -133,13 +132,6 @@ export async function PATCH(request: NextRequest) {
     where: { id, restaurantId, status },
     data: { status: next },
   });
-  if (result.count) {
-    const order = await prisma.tableOrder.findUnique({
-      where: { id },
-      select: { sessionId: true },
-    });
-    changed(restaurantId, order?.sessionId ?? undefined);
-  }
   return result.count
     ? NextResponse.json({ status: next })
     : error("The ticket has changed. Refresh the board.", 409);

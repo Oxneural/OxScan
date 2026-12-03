@@ -4,8 +4,9 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model User {
@@ -115,7 +116,7 @@ model DiningSession {
   id String @id @default(cuid())
   tableId String
   table DiningTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
-  // Unique while occupied, null after close. SQLite permits multiple nulls.
+  // Unique while occupied, null after close. PostgreSQL permits multiple nulls.
   openTableId String? @unique
   joinCode String?
   openedAt DateTime @default(now())
@@ -135,7 +136,7 @@ model DiningSession {
 model TableOrder {
   // Older tickets predate dining sessions and retain their original table label.
   sessionId String?
-  session DiningSession? @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  session DiningSession? @relation(fields: [sessionId], references: [id], onDelete: NoAction)
   id String @id @default(cuid())
   requestId String
   restaurantId String

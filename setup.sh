@@ -18,7 +18,7 @@ npx prisma generate
 
 echo ""
 echo "🗃️  Creating database schema..."
-npx prisma db push
+npm run db:migrate
 
 echo ""
 echo "🌱 Seeding sample data..."

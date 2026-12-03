@@ -67,7 +67,7 @@ export default async function ServicePage({
           </Link>
         ))}
       </nav>
-      {restaurant && <LiveUpdates restaurant={restaurant.id} staff />}
+      {restaurant && <LiveUpdates />}
       {restaurant && reception && (
         <Tables
           key={"tables-" + restaurant.id}

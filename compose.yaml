@@ -4,6 +4,8 @@ services:
     restart: unless-stopped
     environment:
       PUBLIC_MENU_ORIGIN: ${PUBLIC_MENU_ORIGIN:-}
+      DATABASE_URL: ${DATABASE_URL:?Set the PostgreSQL application URL}
+      DIRECT_URL: ${DIRECT_URL:?Set the PostgreSQL migration URL}
       JWT_SECRET: ${JWT_SECRET:?Set a private signing secret}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
@@ -13,7 +15,3 @@ services:
       retries: 3
     ports:
       - "127.0.0.1:3000:3000"
-    volumes:
-      - restaurant-data:/data
-volumes:
-  restaurant-data: {}
