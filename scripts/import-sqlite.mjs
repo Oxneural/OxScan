@@ -1,10 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { Prisma, PrismaClient } from "@prisma/client";
+import { prepareImportPhotos } from "./import-photos.mjs";
 
-const source = process.argv[2];
-if (!source || !process.env.DIRECT_URL) {
-  throw new Error("Usage: npm run db:import-sqlite -- path/to/backup.db (set DIRECT_URL first)");
+const [source, ...options] = process.argv.slice(2);
+const includeStaff = options.includes("--include-staff");
+const copyPhotos = options.includes("--copy-photos");
+if (!source || !process.env.DIRECT_URL || options.some(option => !["--include-staff", "--copy-photos"].includes(option))) {
+  throw new Error("Usage: npm run db:import-sqlite -- path/to/backup.db [--include-staff] [--copy-photos] (set DIRECT_URL first)");
 }
 
 const sqlite = new DatabaseSync(source, { readOnly: true });
@@ -36,15 +39,19 @@ function convert(value, type) {
 
 try {
   sqlite.exec("BEGIN");
+  const prepared = copyPhotos ? await prepareImportPhotos(sqlite) : null;
   const counts = await postgres.$transaction(async tx => {
     for (const [, delegate] of [...sequence, ["User", "user"]]) {
       if (await tx[delegate].count()) throw new Error("Import requires an empty PostgreSQL deployment.");
     }
     const imported = [];
-    for (const [table, delegate] of sequence) {
+    for (const [table, delegate] of includeStaff ? [...sequence, ["User", "user"]] : sequence) {
       const model = Prisma.dmmf.datamodel.models.find(model => model.name === table);
       const types = new Map(model.fields.filter(field => field.kind === "scalar").map(field => [field.name, field.type]));
-      const rows = sqlite.prepare('SELECT * FROM "' + table + '"').iterate();
+      const query = table === "User"
+        ? "SELECT * FROM User WHERE role IN ('reception', 'kitchen') AND restaurantId IS NOT NULL"
+        : 'SELECT * FROM "' + table + '"';
+      const rows = sqlite.prepare(query).iterate();
       let batch = [];
       let count = 0;
       for (const row of rows) {
@@ -54,6 +61,7 @@ try {
         if (table === "DiningSession" && record.openTableId) {
           record.joinCode = randomBytes(5).toString("hex").toUpperCase();
         }
+        prepared?.update(table, record);
         batch.push(record);
         if (batch.length === (table === "FoodImage" ? 10 : 250)) {
           count += (await tx[delegate].createMany({ data: batch })).count;
@@ -63,9 +71,18 @@ try {
       if (batch.length) count += (await tx[delegate].createMany({ data: batch })).count;
       imported.push([table, count]);
     }
+    if (prepared) {
+      for (let index = 0; index < prepared.photos.length; index += 10) {
+        await tx.foodImage.createMany({ data: prepared.photos.slice(index, index + 10) });
+      }
+      imported.push(["Copied photo records", prepared.photos.length]);
+    }
     return imported;
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 300_000 });
   for (const [table, count] of counts) console.log(table, count);
+} catch (error) {
+  console.error("Import failed: " + (error.code ?? error.message));
+  process.exitCode = 1;
 } finally {
   sqlite.close();
   await postgres.$disconnect();
