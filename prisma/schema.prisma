@@ -121,6 +121,11 @@ model DiningSession {
   // Unique while occupied, null after close. PostgreSQL permits multiple nulls.
   openTableId String? @unique
   joinCode String?
+  codeRestaurantId String?
+  codeDay String?
+  reservedCode String?
+  joinFailures Int @default(0)
+  joinWindowStartedAt DateTime?
   openedAt DateTime @default(now())
   closedAt DateTime?
   billRequested Boolean @default(false)
@@ -133,6 +138,8 @@ model DiningSession {
   paidBy String?
   orders TableOrder[]
   @@index([tableId, openedAt])
+  @@unique([codeRestaurantId, codeDay, reservedCode])
+  @@unique([codeRestaurantId, joinCode])
 }
 
 model TableOrder {

@@ -50,7 +50,9 @@ export default async function ServicePage({
       ? prisma.diningTable.findMany({
           where: { restaurantId: restaurant.id, active: true, sessions: { some: { closedAt: null } } },
           orderBy: { label: "asc" },
-          select: { id: true, label: true, token: true },
+          select: { id: true, label: true, token: true, sessions: {
+            where: { closedAt: null }, take: 1, select: { joinCode: true },
+          } },
         })
       : [],
     restaurant && staff.role === "admin"

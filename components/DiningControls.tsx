@@ -7,11 +7,13 @@ export function DiningControls({
   token,
   joined,
   requested,
+  legacyCode,
 }: {
   restaurantId: string;
   token: string;
   joined: boolean;
   requested: boolean;
+  legacyCode: boolean;
 }) {
   const router = useRouter();
   const [code, setCode] = useState("");
@@ -44,11 +46,13 @@ export function DiningControls({
     >
       {!joined && (
         <label>
-          Seating code from reception
+          Seating code from reception or waiter
           <input
             autoComplete="off"
             required
-            maxLength={10}
+            inputMode={legacyCode ? "text" : "numeric"}
+            pattern={legacyCode ? "[0-9A-Fa-f]{10}" : "[0-9]{4}"}
+            maxLength={legacyCode ? 10 : 4}
             className="input"
             value={code}
             onChange={(e) => setCode(e.target.value)}

@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { serializable } from "@/lib/prisma";
 import { bill } from "@/lib/bill";
+import { allocateSeatingCode } from "@/lib/seating-code";
 
 import { currentStaff, canServe } from "@/lib/staff";
 
@@ -78,12 +79,14 @@ export async function POST(req: NextRequest) {
         if (action.action === "open") {
           if (open || !table.active)
             throw new Conflict("Table must be active and vacant.");
+          const seating = await allocateSeatingCode(tx, id);
+          if (!seating) throw new Conflict("All seating codes for today have been used.");
           await tx.diningSession.create({
             data: {
               tableId: table.id,
               openTableId: table.id,
               taxBps: restaurant.taxBps,
-              joinCode: randomBytes(5).toString("hex").toUpperCase(),
+              ...seating,
             },
           });
         } else {
@@ -143,7 +146,7 @@ export async function POST(req: NextRequest) {
           },
         });
       }
-    });
+    }, { retryUnique: action.action === "open" });
 
     return NextResponse.json({ ok: true });
   } catch (e) {

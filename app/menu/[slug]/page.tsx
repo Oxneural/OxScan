@@ -46,7 +46,7 @@ export default async function MenuPage({ params, searchParams }: { params: Promi
   }) : null;
   if (query.table && !table) notFound();
   const active = table && await prisma.diningSession.findUnique({
-    where:{openTableId:table.id},select:{id:true}
+    where:{openTableId:table.id},select:{id:true,codeDay:true}
   });
   const requestedSource = query.service === "waiter" || query.service === "reception" ? query.service : null;
   const source = active && requestedSource && canServe(await currentStaff(), restaurant.id, [requestedSource])
@@ -62,7 +62,7 @@ export default async function MenuPage({ params, searchParams }: { params: Promi
       <strong>{table ? "Table " + table.label : "Browse menu"}</strong>
       {!table && <p>Scan the QR at your table to place an order.</p>}
       {table && !active && <p>Ask reception to open your table for ordering.</p>}
-      {table && active && source === "guest" && <DiningControls restaurantId={restaurant.id} token={query.table!} joined={!!session} requested={session?.billRequested ?? false} />}
+      {table && active && source === "guest" && <DiningControls restaurantId={restaurant.id} token={query.table!} joined={!!session} requested={session?.billRequested ?? false} legacyCode={!active.codeDay} />}
       {session && <details><summary>Table orders · {money(bill(session.orders,session.taxBps,session.discountPaise).total)}</summary>
         {session.orders.length === 0 && <p>Your first order will appear here.</p>}
         {session.orders.map(o=><div key={o.id}><strong>#{o.id.slice(-6).toUpperCase()} · {o.status}</strong><p>{o.lines.map(l=>l.quantity+" × "+l.dishName).join(", ")}</p></div>)}

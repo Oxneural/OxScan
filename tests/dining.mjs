@@ -134,6 +134,9 @@ try {
   const session = await db.diningSession.findUniqueOrThrow({
     where: { openTableId: table.id },
   });
+  assert.match(session.joinCode, /^[0-9]{4}$/);
+  assert.equal(session.codeRestaurantId, venue.id);
+  assert.equal(session.codeDay, new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10));
   const card = await reception.context().newPage();
   await card.goto("/service/card/" + table.id);
   const qr = card.getByRole("link", { name: "Download QR" });
@@ -179,6 +182,7 @@ try {
     (await guest.request.post("/api/orders", { data: payload })).status(),
     403,
   );
+  await expect(guest.getByLabel("Seating code from reception or waiter")).toHaveAttribute("inputmode", "numeric");
   await guest.getByLabel("Seating code from reception").fill(session.joinCode);
   await guest.getByRole("button", { name: "Join table" }).click();
   async function order(page) {
@@ -472,7 +476,32 @@ try {
   const waiterTable = await db.diningTable.findFirstOrThrow({ where: { restaurantId: venue.id, label: "Waiter test" } });
   await command({ action: "open", tableId: waiterTable.id });
   const waiterSession = await db.diningSession.findUniqueOrThrow({ where: { openTableId: waiterTable.id } });
+  assert.match(waiterSession.joinCode, /^[0-9]{4}$/);
+  if (waiterSession.codeDay === session.codeDay) {
+    assert.notEqual(waiterSession.joinCode, session.joinCode);
+  }
+  await assert.rejects(db.diningSession.update({
+    where: { id: waiterSession.id },
+    data: { codeDay: session.codeDay, reservedCode: session.joinCode },
+  }), { code: "P2002" });
+  const wrongCode = waiterSession.joinCode === "1234" ? "4321" : "1234";
+  const join = code => guest.request.post("/api/dining/join", {
+    data: { code, restaurantId: venue.id, token: waiterTable.token },
+  });
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    assert.equal((await join(wrongCode)).status(), attempt === 5 ? 429 : 403);
+  }
+  assert.equal((await join(waiterSession.joinCode)).status(), 429);
+  await db.diningSession.update({
+    where: { id: waiterSession.id },
+    data: { joinWindowStartedAt: new Date(Date.now() - 16 * 60_000) },
+  });
+  assert.equal((await join(waiterSession.joinCode)).status(), 200);
+  // An occupied session opened on an earlier day can still be joined.
+  await db.diningSession.update({ where: { id: waiterSession.id }, data: { codeDay: "2000-01-01" } });
+  assert.equal((await join(waiterSession.joinCode)).status(), 200);
   const waiter = await open("waiter");
+  await expect(waiter.getByText(waiterSession.joinCode, { exact: true })).toBeVisible();
   await waiter.getByRole("link", { name: "Take order for table Waiter test" }).click();
   await order(waiter);
   const waiterTicket = await db.tableOrder.findFirstOrThrow({ where: { sessionId: waiterSession.id, source: "waiter" } });
