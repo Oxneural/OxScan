@@ -101,7 +101,7 @@ try {
   async function open(role) {
     const context = await browser.newContext({
       baseURL: base,
-      viewport: { width: !role ? 320 : role === "reception" ? 768 : 1280, height: 900 },
+      viewport: { width: !role || role === "waiter" ? 320 : role === "reception" ? 768 : 1280, height: 900 },
     });
     const page = await context.newPage();
     if (role) {
@@ -453,6 +453,53 @@ try {
       }
     }
   }
+  await admin.goto("/service?restaurant=" + venue.id);
+  await admin.getByText("Staff at garden · 2 active", { exact: true }).click();
+  await admin.getByText("Add staff to garden", { exact: true }).click();
+  await admin.getByLabel("Name", { exact: true }).fill("Test Waiter");
+  await admin.getByLabel("Email", { exact: true }).fill("waiter@example.invalid");
+  await admin.getByLabel("Password", { exact: true }).fill(password);
+  await admin.getByRole("combobox", { name: /Role/ }).selectOption("waiter");
+  await admin.getByRole("button", { name: "Create staff account" }).click();
+  await expect(admin.getByText("Waiter · Active", { exact: true })).toBeVisible();
+  const waiterAccount = await db.user.findUniqueOrThrow({ where: { email: "waiter@example.invalid" } });
+  const wrongRestaurant = await admin.request.patch("/api/staff", {
+    data: { restaurantId: other.id, staffId: waiterAccount.id, isActive: false },
+  });
+  assert.equal(wrongRestaurant.status(), 404);
+
+  await command({ action: "create", label: "Waiter test" });
+  const waiterTable = await db.diningTable.findFirstOrThrow({ where: { restaurantId: venue.id, label: "Waiter test" } });
+  await command({ action: "open", tableId: waiterTable.id });
+  const waiterSession = await db.diningSession.findUniqueOrThrow({ where: { openTableId: waiterTable.id } });
+  const waiter = await open("waiter");
+  await waiter.getByRole("link", { name: "Take order for table Waiter test" }).click();
+  await order(waiter);
+  const waiterTicket = await db.tableOrder.findFirstOrThrow({ where: { sessionId: waiterSession.id, source: "waiter" } });
+  assert.equal(waiterTicket.restaurantId, venue.id);
+  assert.equal((await waiter.request.get("/api/orders?restaurantId=" + other.id)).status(), 403);
+  assert.equal((await waiter.request.patch("/api/orders", {
+    data: { id: waiterTicket.id, restaurantId: venue.id, status: "Received" },
+  })).status(), 403);
+  assert.equal((await waiter.request.post(manage, { data: { action: "closeEmpty", sessionId: waiterSession.id } })).status(), 403);
+  assert.equal((await waiter.request.post("/api/orders", {
+    data: { ...payload, sessionId: waiterSession.id, source: "reception", requestId: randomUUID() },
+  })).status(), 403);
+  await kitchen.goto("/service");
+  await expect(kitchen.getByText(/Waiter ·/)).toBeVisible();
+  await admin.getByRole("button", { name: "Deactivate Test Waiter" }).click();
+  await expect(admin.getByText("Waiter · Inactive", { exact: true })).toBeVisible();
+  assert.equal((await waiter.request.get("/api/auth/me")).status(), 401);
+  assert.equal((await waiter.request.post("/api/auth/login", {
+    data: { email: "waiter@example.invalid", password },
+  })).status(), 401);
+  await admin.getByRole("button", { name: "Reactivate Test Waiter" }).click();
+  await expect(admin.getByText("Waiter · Active", { exact: true })).toBeVisible();
+  assert.equal((await waiter.request.get("/api/auth/me")).status(), 401);
+  const reactivated = await open("waiter");
+  assert.equal((await reactivated.request.get("/api/auth/me")).status(), 200);
+  console.log("PASS restaurant staff roster, waiter checkout, tenant permissions and staff access revocation");
+
   const stopped = new Promise(resolve => server.once("exit", resolve));
   server.kill();
   await stopped;
@@ -462,7 +509,7 @@ try {
   assert.equal((await guest.request.get("/api/health")).status(), 200);
   console.log("PASS production process restart preserves invoice, image, and staff session");
   console.log(
-    "PASS isolated four-role workflow, live updates, permanent QR lifecycle, billing, tenant checks, menu availability, image persistence and 40 viewport checks",
+    "PASS isolated restaurant workflow, live updates, permanent QR lifecycle, billing, tenant checks, menu availability, image persistence and 40 viewport checks",
   );
 } finally {
   await browser?.close();

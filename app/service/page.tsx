@@ -6,6 +6,7 @@ import Board, { BoardLogout } from "./Board";
 import Tables from "./Tables";
 import LiveUpdates from "@/components/LiveUpdates";
 import StaffForm from "./StaffForm";
+import WaiterTables from "./WaiterTables";
 
 export default async function ServicePage({
   searchParams,
@@ -26,9 +27,9 @@ export default async function ServicePage({
   const restaurant =
     restaurants.find((r) => r.id === selected) ?? restaurants[0];
   const reception = staff.role === "admin" || staff.role === "reception";
-  const tables =
+  const [tables, waiterTables, staffAccounts] = await Promise.all([
     restaurant && reception
-      ? await prisma.diningTable.findMany({
+      ? prisma.diningTable.findMany({
           where: { restaurantId: restaurant.id },
           orderBy: { label: "asc" },
           include: {
@@ -44,7 +45,22 @@ export default async function ServicePage({
             },
           },
         })
-      : [];
+      : [],
+    restaurant && staff.role === "waiter"
+      ? prisma.diningTable.findMany({
+          where: { restaurantId: restaurant.id, active: true, sessions: { some: { closedAt: null } } },
+          orderBy: { label: "asc" },
+          select: { id: true, label: true, token: true },
+        })
+      : [],
+    restaurant && staff.role === "admin"
+      ? prisma.user.findMany({
+          where: { restaurantId: restaurant.id, role: { in: ["reception", "kitchen", "waiter"] } },
+          orderBy: [{ isActive: "desc" }, { name: "asc" }],
+          select: { id: true, name: true, email: true, role: true, isActive: true },
+        })
+      : [],
+  ]);
   return (
     <main className="service-shell">
       <header className="service-head">
@@ -68,6 +84,17 @@ export default async function ServicePage({
         ))}
       </nav>
       {restaurant && <LiveUpdates />}
+      {staff.role === "admin" && restaurant && (
+        <StaffForm
+          key={"staff-" + restaurant.id}
+          restaurantId={restaurant.id}
+          name={restaurant.name}
+          accounts={staffAccounts}
+        />
+      )}
+      {restaurant && staff.role === "waiter" && (
+        <WaiterTables slug={restaurant.slug} tables={waiterTables} />
+      )}
       {restaurant && reception && (
         <Tables
           key={"tables-" + restaurant.id}
@@ -75,17 +102,10 @@ export default async function ServicePage({
           restaurant={restaurant}
         />
       )}
-      {restaurant && ["admin", "reception", "kitchen"].includes(staff.role) ? (
+      {restaurant && ["admin", "reception", "kitchen", "waiter"].includes(staff.role) ? (
         <Board key={restaurant.id} restaurant={restaurant} role={staff.role} />
       ) : (
         <p>No restaurant assigned. Contact your administrator.</p>
-      )}
-      {staff.role === "admin" && restaurant && (
-        <StaffForm
-          key={"staff-" + restaurant.id}
-          restaurantId={restaurant.id}
-          name={restaurant.name}
-        />
       )}
     </main>
   );

@@ -49,7 +49,7 @@ try {
       const model = Prisma.dmmf.datamodel.models.find(model => model.name === table);
       const types = new Map(model.fields.filter(field => field.kind === "scalar").map(field => [field.name, field.type]));
       const query = table === "User"
-        ? "SELECT * FROM User WHERE role IN ('reception', 'kitchen') AND restaurantId IS NOT NULL"
+        ? "SELECT * FROM User WHERE role IN ('reception', 'kitchen', 'waiter') AND restaurantId IS NOT NULL"
         : 'SELECT * FROM "' + table + '"';
       const rows = sqlite.prepare(query).iterate();
       let batch = [];

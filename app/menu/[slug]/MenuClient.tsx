@@ -147,7 +147,7 @@ function RestaurantLogo({ src, name }: { src: string | null; name: string }) {
   );
 }
 
-export default function MenuClient({ restaurant, reception, seating }: { restaurant: Restaurant; reception: boolean; seating: {id:string;label:string} | null }) {
+export default function MenuClient({ restaurant, source, seating }: { restaurant: Restaurant; source: "guest" | "reception" | "waiter"; seating: {id:string;label:string} | null }) {
   const [quantities, setQuantities] = useState<Record<string,number>>({});
   function change(id: string, delta: number) {
     setQuantities(previous => ({ ...previous, [id]: Math.max(0, Math.min(99, (previous[id] || 0) + delta)) }));
@@ -227,7 +227,7 @@ export default function MenuClient({ restaurant, reception, seating }: { restaur
       {/* Main Container max-width 1200px */}
       <div className="max-w-[1200px] mx-auto px-4 pt-8 relative z-10">
         
-        {reception && <a className="inline-block mb-4 underline" href={"/service?restaurant=" + restaurant.id}>Back to reception</a>}
+        {source !== "guest" && <a className="inline-block mb-4 underline" href={"/service?restaurant=" + restaurant.id}>Back to restaurant service</a>}
         {/* Compact Restaurant Header Card */}
         <div className="bg-white/80 backdrop-blur-xl rounded-[24px] p-6 shadow-[0_8px_30px_rgba(0,0,0,0.02)] border border-black/[0.03] flex flex-col md:flex-row md:items-center justify-between gap-6 relative overflow-hidden">
           <div className="flex items-center gap-5">
@@ -509,7 +509,7 @@ export default function MenuClient({ restaurant, reception, seating }: { restaur
         </div>
       )}
 
-      {seating && <Checkout sessionId={seating.id} table={seating.label} dishes={allItems} quantities={quantities} change={change} restaurantId={restaurant.id} reception={reception} clear={() => setQuantities({})} />}
+      {seating && <Checkout sessionId={seating.id} table={seating.label} dishes={allItems} quantities={quantities} change={change} restaurantId={restaurant.id} source={source} clear={() => setQuantities({})} />}
       {/* Scroll to top */}
       {showScrollTop && !Object.values(quantities).some(Boolean) && (
         <button

@@ -4,10 +4,12 @@ import { prisma } from "./prisma";
 export async function currentStaff() {
   const session = await getSession();
   if (typeof session?.userId !== "string") return null;
-  return prisma.user.findUnique({
+  const staff = await prisma.user.findUnique({
     where: { id: session.userId },
-    select: { id: true, role: true, restaurantId: true }
+    select: { id: true, role: true, restaurantId: true, isActive: true, sessionVersion: true }
   });
+  if (!staff?.isActive || staff.sessionVersion !== (session.sessionVersion ?? 0)) return null;
+  return staff;
 }
 
 export async function getAdminSession() {

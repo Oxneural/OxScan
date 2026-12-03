@@ -2,9 +2,9 @@
 import { useState, useRef } from "react";
 
 type Dish = { id: string; name: string; price: number };
-export default function Checkout({ dishes, quantities, change, restaurantId, reception, sessionId, table, clear }: {
+export default function Checkout({ dishes, quantities, change, restaurantId, source, sessionId, table, clear }: {
   dishes: Dish[]; quantities: Record<string,number>; change: (id: string, delta: number) => void;
-  restaurantId: string; sessionId: string; table: string; reception: boolean; clear: () => void;
+  restaurantId: string; sessionId: string; table: string; source: "guest" | "reception" | "waiter"; clear: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [receipt, setReceipt] = useState("");
@@ -17,7 +17,7 @@ export default function Checkout({ dishes, quantities, change, restaurantId, rec
   async function submit() {
     setBusy(true); setError("");
     try {
-      const data = { restaurantId, sessionId, source: reception ? "reception" : "guest", lines: selected.map(d => ({ id: d.id, quantity: quantities[d.id] })) };
+      const data = { restaurantId, sessionId, source, lines: selected.map(d => ({ id: d.id, quantity: quantities[d.id] })) };
       const payload = JSON.stringify(data);
       if (pending.current.payload !== payload) {
         const bytes = crypto.getRandomValues(new Uint8Array(16)); bytes[6] = bytes[6] & 15 | 64; bytes[8] = bytes[8] & 63 | 128;

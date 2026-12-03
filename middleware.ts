@@ -3,7 +3,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyToken } from "@/lib/auth";
 
 const PROTECTED = ["/dashboard"];
-const PUBLIC_ONLY = ["/login"];
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -17,16 +16,9 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  // Public-only routes → redirect to dashboard if already authed
-  if (PUBLIC_ONLY.some((p) => pathname.startsWith(p))) {
-    if (session) {
-      return NextResponse.redirect(new URL("/dashboard", request.url));
-    }
-  }
-
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/login"],
+  matcher: ["/dashboard/:path*"],
 };

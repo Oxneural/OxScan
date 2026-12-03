@@ -12,7 +12,7 @@ const orderSchema = z.object({
   restaurantId: z.string().min(1),
   requestId: z.string().uuid(),
   sessionId: z.string().min(1),
-  source: z.enum(["guest", "reception"]),
+  source: z.enum(["guest", "reception", "waiter"]),
   lines: z
     .array(
       z.object({
@@ -23,15 +23,15 @@ const orderSchema = z.object({
     .min(1)
     .max(100),
 });
-const roles = ["reception", "kitchen"];
+const roles = ["reception", "kitchen", "waiter"];
 
 export async function POST(request: NextRequest) {
   const parsed = orderSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return error("Check the table and quantities.", 400);
   const { restaurantId, requestId, sessionId, source, lines } = parsed.data;
   if (
-    source === "reception" &&
-    !canServe(await currentStaff(), restaurantId, ["reception"])
+    source !== "guest" &&
+    !canServe(await currentStaff(), restaurantId, [source])
   )
     return error("Access denied.", 403);
   if (source === "guest" && (await guestSession()) !== sessionId)

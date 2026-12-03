@@ -7,6 +7,7 @@ export function BoardLogout() {
   return <button onClick={async () => { if ((await fetch("/api/auth/logout", { method: "POST" })).ok) location.assign("/login"); }}>Sign out</button>;
 }
 const stages = ["Received", "Preparing", "Ready"];
+const sourceLabels: Record<string, string> = { guest: "QR menu", reception: "Reception", waiter: "Waiter" };
 const actions = ["Start preparing", "Mark ready", "Mark served"];
 export default function Board({ restaurant, role }: { restaurant: { id: string; name: string; slug: string }; role: string }) {
   const [tickets, setTickets] = useState<Ticket[] | null>(null);
@@ -36,7 +37,7 @@ export default function Board({ restaurant, role }: { restaurant: { id: string; 
       <section className="ticket-lane" key={stage}><h3>{stage} <span>{tickets.filter(t => t.status === stage).length}</span></h3>
         {tickets.filter(t => t.status === stage).length === 0 && <p className="empty-lane">No tickets</p>}
         {tickets.filter(t => t.status === stage).map(t => <article className="ticket" key={t.id}>
-          <h4>Table {t.tableLabel}</h4><small>#{t.id.slice(-6).toUpperCase()} · {t.source === "guest" ? "QR menu" : "Reception"} · {new Date(t.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small>
+          <h4>Table {t.tableLabel}</h4><small>#{t.id.slice(-6).toUpperCase()} · {sourceLabels[t.source] ?? t.source} · {new Date(t.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small>
           <ul>{t.lines.map(l => <li key={l.id}><b>{l.quantity} ×</b> {l.dishName}</li>)}</ul>
           <p>₹{(t.lines.reduce((sum,l) => sum + l.unitPaise * l.quantity, 0) / 100).toLocaleString("en-IN")}</p>
           {(role === "admin" || role === (i === 2 ? "reception" : "kitchen")) && <button className="service-action" disabled={!!busy} onClick={() => advance(t)}>{actions[i]}</button>}

@@ -48,24 +48,26 @@ export default async function MenuPage({ params, searchParams }: { params: Promi
   const active = table && await prisma.diningSession.findUnique({
     where:{openTableId:table.id},select:{id:true}
   });
-  const reception = !!active && query.service === "reception" && canServe(await currentStaff(),restaurant.id,["reception"]);
-  const joined = !!active && (reception || await guestSession() === active.id);
+  const requestedSource = query.service === "waiter" || query.service === "reception" ? query.service : null;
+  const source = active && requestedSource && canServe(await currentStaff(), restaurant.id, [requestedSource])
+    ? requestedSource : "guest";
+  const joined = !!active && (source !== "guest" || await guestSession() === active.id);
   const session = joined && active ? await prisma.diningSession.findUnique({
     where:{id:active.id,closedAt:null},include:{orders:{include:{lines:true},orderBy:{createdAt:"asc"}}}
   }) : null;
   return <>
-    <ScanVisit slug={slug} reception={reception} />
+    <ScanVisit slug={slug} reception={source !== "guest"} />
     <LiveUpdates />
     <section className="dining-strip">
       <strong>{table ? "Table " + table.label : "Browse menu"}</strong>
       {!table && <p>Scan the QR at your table to place an order.</p>}
       {table && !active && <p>Ask reception to open your table for ordering.</p>}
-      {table && active && !reception && <DiningControls restaurantId={restaurant.id} token={query.table!} joined={!!session} requested={session?.billRequested ?? false} />}
+      {table && active && source === "guest" && <DiningControls restaurantId={restaurant.id} token={query.table!} joined={!!session} requested={session?.billRequested ?? false} />}
       {session && <details><summary>Table orders · {money(bill(session.orders,session.taxBps,session.discountPaise).total)}</summary>
         {session.orders.length === 0 && <p>Your first order will appear here.</p>}
         {session.orders.map(o=><div key={o.id}><strong>#{o.id.slice(-6).toUpperCase()} · {o.status}</strong><p>{o.lines.map(l=>l.quantity+" × "+l.dishName).join(", ")}</p></div>)}
       </details>}
     </section>
-    <MenuClient key={session?.id ?? "browse"} restaurant={restaurant} reception={reception} seating={session && table ? {id:session.id,label:table.label}:null} />
+    <MenuClient key={session?.id ?? "browse"} restaurant={restaurant} source={source} seating={session && table ? {id:session.id,label:table.label}:null} />
   </>;
 }

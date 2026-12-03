@@ -1,11 +1,11 @@
 // app/page.tsx
 import { redirect } from "next/navigation";
-import { getSession } from "@/lib/auth";
+import { currentStaff } from "@/lib/staff";
 
 export default async function HomePage() {
-  const session = await getSession();
+  const session = await currentStaff();
   if (session) {
-    redirect("/dashboard");
+    redirect(session.role === "admin" ? "/dashboard" : "/service");
   } else {
     redirect("/login");
   }
