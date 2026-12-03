@@ -126,11 +126,8 @@ export default function LoginPage() {
 
         </div>
 
-        <p className="text-center text-xs text-slate-500 mt-6">
-          Customer menu doesn&apos;t require login •{" "}
-          <a href="/menu/spice-garden" className="text-orange-400 hover:text-orange-300">
-            View demo menu →
-          </a>
+        <p className="mt-6 text-center text-sm">
+          <a href="/scanner" className="font-medium text-slate-600 underline">Scan a table QR</a>
         </p>
       </div>
     </div>

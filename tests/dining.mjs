@@ -155,7 +155,11 @@ try {
   await expect(
     guest.getByRole("button", { name: "Add House thali" }),
   ).toHaveCount(0);
-  await guest.goto(publicPath);
+  await guest.goto("/scanner");
+  await guest.getByLabel("Take or upload QR photo").setInputFiles({
+    name: "table.png", mimeType: "image/png", buffer: png,
+  });
+  await guest.waitForURL(base + publicPath);
   await expect(
     guest.getByText("Table Terrace 7", { exact: true }),
   ).toBeVisible();
