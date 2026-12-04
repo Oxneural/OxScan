@@ -1,12 +1,22 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { LayoutDashboard, QrCode, ShieldCheck, Store } from "lucide-react";
 import { currentStaff } from "@/lib/staff";
 import { prisma } from "@/lib/prisma";
+import { Badge } from "@/components/ui/Badge";
 import Board, { BoardLogout } from "./Board";
 import Tables from "./Tables";
 import LiveUpdates from "@/components/LiveUpdates";
 import StaffForm from "./StaffForm";
 import WaiterTables from "./WaiterTables";
+import { activeTickets } from "@/lib/tickets";
+
+const roleNames: Record<string, string> = {
+  admin: "Super Admin",
+  reception: "Reception",
+  kitchen: "Kitchen",
+  waiter: "Waiter",
+};
 
 export default async function ServicePage({
   searchParams,
@@ -20,14 +30,15 @@ export default async function ServicePage({
       staff.role === "admin"
         ? {}
         : { id: staff.restaurantId ?? "", isActive: true },
-    select: { id: true, name: true, slug: true, taxBps: true },
+    select: { id: true, name: true, slug: true, taxBps: true, isActive: true },
     orderBy: { name: "asc" },
   });
   const selected = (await searchParams).restaurant;
   const restaurant =
     restaurants.find((r) => r.id === selected) ?? restaurants[0];
   const reception = staff.role === "admin" || staff.role === "reception";
-  const [tables, waiterTables, staffAccounts] = await Promise.all([
+  const showBoard = !!restaurant && (reception || staff.role === "kitchen" || staff.role === "waiter");
+  const [tables, waiterTables, staffAccounts, boardTickets] = await Promise.all([
     restaurant && reception
       ? prisma.diningTable.findMany({
           where: { restaurantId: restaurant.id },
@@ -50,9 +61,16 @@ export default async function ServicePage({
       ? prisma.diningTable.findMany({
           where: { restaurantId: restaurant.id, active: true, sessions: { some: { closedAt: null } } },
           orderBy: { label: "asc" },
-          select: { id: true, label: true, token: true, sessions: {
-            where: { closedAt: null }, take: 1, select: { joinCode: true },
-          } },
+          select: {
+            id: true,
+            label: true,
+            token: true,
+            sessions: {
+              where: { closedAt: null },
+              take: 1,
+              select: { joinCode: true },
+            },
+          },
         })
       : [],
     restaurant && staff.role === "admin"
@@ -62,53 +80,167 @@ export default async function ServicePage({
           select: { id: true, name: true, email: true, role: true, isActive: true },
         })
       : [],
+    showBoard ? activeTickets(restaurant.id) : [],
   ]);
+
+  const occupiedCount = tables.filter((t) => t.sessions.length > 0).length;
+  const billRequestedCount = tables.filter((t) => t.sessions[0]?.billRequested).length;
+  const vacantCount = tables.filter((t) => t.active && t.sessions.length === 0).length;
+  const tickets = boardTickets.map((ticket) => ({
+    ...ticket,
+    createdAt: ticket.createdAt.toISOString(),
+  }));
+
   return (
-    <main className="service-shell">
-      <header className="service-head">
-        <strong>MenuQR</strong>
-        <div className="flex gap-4">
-          {staff.role === "admin" && <Link href="/dashboard">Dashboard</Link>}
-          <BoardLogout />
+    <div className="min-h-screen bg-canvas text-ink">
+      {/* Sticky Service Navbar */}
+      <header className="sticky top-0 z-30 bg-surface/95 backdrop-blur-md border-b border-line">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Link href={staff.role === "admin" ? "/dashboard" : "/service"} prefetch={false} className="flex items-center gap-2.5 flex-shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center shadow-sm">
+                <QrCode className="w-5 h-5 text-white" />
+              </div>
+              <span className="font-display font-semibold text-lg text-ink">MenuQR</span>
+            </Link>
+            <Badge tone="primary" className="hidden xs:inline-flex sm:inline-flex">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{roleNames[staff.role] ?? staff.role}</span>
+            </Badge>
+            {restaurant && (
+              <span className="hidden md:inline-flex items-center gap-1.5 text-xs text-ink-muted border-l border-line pl-3 truncate">
+                <Store className="w-3.5 h-3.5 text-primary flex-shrink-0" />
+                <span className="font-medium text-ink truncate">{restaurant.name}</span>
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 flex-shrink-0">
+            {staff.role === "admin" && (
+              <Link
+                href="/dashboard"
+                prefetch={false}
+                className="btn-outline px-3 py-1.5 min-h-[36px] text-xs"
+              >
+                <LayoutDashboard className="w-3.5 h-3.5 text-primary" />
+                <span>Dashboard</span>
+              </Link>
+            )}
+            <BoardLogout />
+          </div>
         </div>
       </header>
-      <h1>Restaurant service</h1>
-      <nav aria-label="Select restaurant" className="flex flex-wrap gap-2 mb-6">
-        {restaurants.map((r) => (
-          <Link
-            key={r.id}
-            href={{ pathname: "/service", query: { restaurant: r.id } }}
-            aria-current={restaurant?.id === r.id ? "page" : undefined}
-            className="venue-tab"
-          >
-            {r.name}
-          </Link>
-        ))}
-      </nav>
-      {restaurant && <LiveUpdates />}
-      {staff.role === "admin" && restaurant && (
-        <StaffForm
-          key={"staff-" + restaurant.id}
-          restaurantId={restaurant.id}
-          name={restaurant.name}
-          accounts={staffAccounts}
-        />
-      )}
-      {restaurant && staff.role === "waiter" && (
-        <WaiterTables slug={restaurant.slug} tables={waiterTables} />
-      )}
-      {restaurant && reception && (
-        <Tables
-          key={"tables-" + restaurant.id}
-          tables={tables}
-          restaurant={restaurant}
-        />
-      )}
-      {restaurant && ["admin", "reception", "kitchen", "waiter"].includes(staff.role) ? (
-        <Board key={restaurant.id} restaurant={restaurant} role={staff.role} />
-      ) : (
-        <p>No restaurant assigned. Contact your administrator.</p>
-      )}
-    </main>
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        {/* Page Heading + Venue Switcher */}
+        <section className="card p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-2xl sm:text-3xl font-display font-semibold text-ink">
+                  Restaurant service
+                </h1>
+                {restaurant && !restaurant.isActive && (
+                  <Badge tone="neutral">Inactive Venue</Badge>
+                )}
+              </div>
+              <p className="text-xs sm:text-sm text-ink-muted mt-1">
+                {restaurant
+                  ? `Live floor operations, kitchen tickets, and billing for ${restaurant.name}.`
+                  : "Select or activate a restaurant to manage service."}
+              </p>
+            </div>
+
+            {restaurant && reception && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone="success" dot>{vacantCount} Vacant</Badge>
+                <Badge tone="primary" dot>{occupiedCount} Occupied</Badge>
+                {billRequestedCount > 0 && (
+                  <Badge tone="warning" dot>{billRequestedCount} Bill Requested</Badge>
+                )}
+              </div>
+            )}
+          </div>
+
+          {restaurants.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-line">
+              <nav aria-label="Select restaurant" className="flex flex-wrap items-center gap-2">
+                {restaurants.map((r) => {
+                  const current = restaurant?.id === r.id;
+                  return (
+                    <Link
+                      key={r.id}
+                      href={{ pathname: "/service", query: { restaurant: r.id } }}
+                      prefetch={false}
+                      aria-current={current ? "page" : undefined}
+                      className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all border ${
+                        current
+                          ? "bg-primary text-white border-transparent shadow-sm"
+                          : "bg-canvas text-ink-muted border-line hover:bg-surface-subtle hover:text-ink"
+                      }`}
+                    >
+                      {r.name}
+                    </Link>
+                  );
+                })}
+              </nav>
+
+              {restaurant && reception && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <a href="#floor-tables" className="px-2.5 py-1.5 rounded-lg bg-canvas border border-line hover:bg-surface-subtle font-medium text-ink">
+                    Floor &amp; Tables
+                  </a>
+                  <a href="#kitchen-board" className="px-2.5 py-1.5 rounded-lg bg-canvas border border-line hover:bg-surface-subtle font-medium text-ink">
+                    Kitchen Board
+                  </a>
+                  {staff.role === "admin" && (
+                    <a href="#staff-roster" className="px-2.5 py-1.5 rounded-lg bg-canvas border border-line hover:bg-surface-subtle font-medium text-ink">
+                      Staff ({staffAccounts.filter((a) => a.isActive).length})
+                    </a>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        {restaurant && <LiveUpdates />}
+
+        {staff.role === "admin" && restaurant && (
+          <div id="staff-roster">
+            <StaffForm
+              key={"staff-" + restaurant.id}
+              restaurantId={restaurant.id}
+              name={restaurant.name}
+              accounts={staffAccounts}
+            />
+          </div>
+        )}
+
+        {restaurant && staff.role === "waiter" && (
+          <WaiterTables slug={restaurant.slug} tables={waiterTables} />
+        )}
+
+        {restaurant && reception && (
+          <div id="floor-tables">
+            <Tables
+              key={"tables-" + restaurant.id}
+              tables={tables}
+              restaurant={restaurant}
+            />
+          </div>
+        )}
+
+        {showBoard ? (
+          <div id="kitchen-board">
+            <Board key={restaurant.id} restaurant={restaurant} role={staff.role} tickets={tickets} />
+          </div>
+        ) : (
+          <div className="card p-8 text-center text-sm text-ink-muted">
+            No restaurant assigned. Contact your administrator.
+          </div>
+        )}
+      </main>
+    </div>
   );
 }

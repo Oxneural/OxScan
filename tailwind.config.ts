@@ -24,6 +24,31 @@ const config: Config = {
           800: "#9a3412",
           900: "#7c2d12",
         },
+        canvas: "#F7F6F2",
+        surface: {
+          DEFAULT: "#FFFFFF",
+          muted: "#ECEAE2",
+          subtle: "#F1F4ED",
+        },
+        ink: {
+          DEFAULT: "#30352E",
+          muted: "#63715D",
+          soft: "#8D9B83",
+        },
+        primary: {
+          DEFAULT: "#4D624B",
+          hover: "#40563E",
+          active: "#374B35",
+          soft: "#DCE4D5",
+        },
+        terracotta: {
+          DEFAULT: "#B8795B",
+          soft: "#F5EAE4",
+        },
+        line: {
+          DEFAULT: "#DCE4D5",
+          strong: "#CBD2C4",
+        },
       },
       fontFamily: {
         sans: ["DM Sans Variable", "system-ui", "sans-serif"],

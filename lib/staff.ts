@@ -6,7 +6,15 @@ export async function currentStaff() {
   if (typeof session?.userId !== "string") return null;
   const staff = await prisma.user.findUnique({
     where: { id: session.userId },
-    select: { id: true, role: true, restaurantId: true, isActive: true, sessionVersion: true }
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      role: true,
+      restaurantId: true,
+      isActive: true,
+      sessionVersion: true,
+    },
   });
   if (!staff?.isActive || staff.sessionVersion !== (session.sessionVersion ?? 0)) return null;
   return staff;

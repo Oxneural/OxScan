@@ -40,6 +40,8 @@ npm run dev
 
 Then open: **http://localhost:5000**
 
+If you see Prisma error `P2024` after updating a running development server, stop it and start `npm run dev` again. This recreates Prisma's pool. The development server uses at least four connections for a PgBouncer database URL; production uses the configured limit. Use a disposable PostgreSQL database for workflows that create orders, payments or staff accounts.
+
 ---
 
 ## 🔑 Demo Credentials

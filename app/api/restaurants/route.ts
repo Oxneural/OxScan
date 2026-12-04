@@ -38,7 +38,7 @@ export async function GET() {
 
   const restaurants = await prisma.restaurant.findMany({
     include: {
-      _count: { select: { scanLogs: true, categories: true } },
+      _count: { select: { scanLogs: true, categories: true, tables: true, orders: true } },
       qrCodes: { orderBy: { createdAt: "desc" }, take: 1 },
     },
     orderBy: { createdAt: "desc" },
@@ -61,7 +61,8 @@ export async function POST(request: NextRequest) {
     const qrDataUrl = await generateQRCode(menuUrl);
 
     const categories = data.restaurantType === "chinese" ? CHINESE_CATEGORIES : FAMILY_CATEGORIES;
-    const { restaurantType, email, ...rest } = data;
+    const { email, name, description, address, phone, logoUrl } = data;
+    const rest = { name, description, address, phone, logoUrl };
 
     const restaurant = await prisma.restaurant.create({
       data: {

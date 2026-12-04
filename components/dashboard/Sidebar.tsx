@@ -10,19 +10,38 @@ import {
   Store,
   BarChart3,
   ScanLine,
+  UtensilsCrossed,
   Menu,
   X,
   LogOut,
   ChevronRight,
+  Camera,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const navItems = [
-  { href: "/dashboard", label: "Overview", icon: LayoutDashboard, exact: true },
-  { href: "/service", label: "Restaurant service", icon: Store },
-  { href: "/dashboard/restaurants", label: "Restaurants", icon: Store },
-  { href: "/dashboard/analytics", label: "Analytics", icon: BarChart3 },
-  { href: "/dashboard/scans", label: "Scan Logs", icon: ScanLine },
+type NavItem = {
+  href: string;
+  label: string;
+  icon: React.ElementType;
+  exact?: boolean;
+};
+
+const navSections: { title: string; items: NavItem[] }[] = [
+  {
+    title: "Insights",
+    items: [
+      { href: "/dashboard", label: "Overview", icon: LayoutDashboard, exact: true },
+      { href: "/dashboard/analytics", label: "Analytics", icon: BarChart3 },
+      { href: "/dashboard/scans", label: "Scan Logs", icon: ScanLine },
+    ],
+  },
+  {
+    title: "Management",
+    items: [
+      { href: "/dashboard/restaurants", label: "Restaurants", icon: Store },
+      { href: "/service", label: "Restaurant service", icon: UtensilsCrossed },
+    ],
+  },
 ];
 
 export default function DashboardSidebar() {
@@ -41,77 +60,80 @@ export default function DashboardSidebar() {
 
   const SidebarContent = () => (
     <div className="flex flex-col h-full">
-      {/* Logo */}
-      <div className="px-6 py-5 border-b border-slate-200 dark:border-slate-700">
+      {/* Brand */}
+      <div className="px-5 py-4 border-b border-line">
         <Link href="/dashboard" className="flex items-center gap-3 group">
-          <div className="w-9 h-9 bg-orange-500 rounded-xl flex items-center justify-center shadow-sm shadow-orange-500/30 group-hover:scale-105 transition-transform">
+          <div className="w-9 h-9 bg-primary rounded-xl flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
             <QrCode className="w-5 h-5 text-white" />
           </div>
           <div>
-            <p className="font-display font-bold text-slate-900 dark:text-white text-base leading-tight">
+            <p className="font-display font-semibold text-ink text-base leading-tight">
               MenuQR
             </p>
-            <p className="text-[10px] text-slate-400 font-medium">Super Admin</p>
+            <p className="text-[11px] text-ink-muted font-medium">Super Admin</p>
           </div>
         </Link>
       </div>
 
-      {/* Nav */}
-      <nav className="flex-1 px-3 py-4 space-y-0.5">
-        <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-3 mb-2">
-          Navigation
-        </p>
-        {navItems.map(({ href, label, icon: Icon, exact }) => (
-          <Link
-            key={href}
-            href={href}
-            onClick={() => setMobileOpen(false)}
-            className={cn(
-              "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all group",
-              isActive(href, exact)
-                ? "bg-orange-50 dark:bg-orange-500/10 text-orange-600 dark:text-orange-400"
-                : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white"
-            )}
-          >
-            <Icon
-              className={cn(
-                "w-4.5 h-4.5 flex-shrink-0",
-                isActive(href, exact)
-                  ? "text-orange-500"
-                  : "text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300"
-              )}
-              size={18}
-            />
-            {label}
-            {isActive(href, exact) && (
-              <ChevronRight className="w-3.5 h-3.5 ml-auto text-orange-400" />
-            )}
-          </Link>
+      {/* Navigation Sections */}
+      <nav aria-label="Dashboard navigation" className="flex-1 px-3 py-4 space-y-5 overflow-y-auto">
+        {navSections.map((section) => (
+          <div key={section.title} className="space-y-1">
+            <p className="text-[10px] font-semibold text-ink-soft uppercase tracking-wider px-3 mb-1.5">
+              {section.title}
+            </p>
+            {section.items.map(({ href, label, icon: Icon, exact }) => {
+              const active = isActive(href, exact);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  prefetch={href === "/service" ? false : undefined}
+                  onClick={() => setMobileOpen(false)}
+                  className={cn(
+                    "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all group",
+                    active
+                      ? "bg-primary-soft/70 text-primary-active font-semibold"
+                      : "text-ink-muted hover:bg-surface-muted hover:text-ink",
+                  )}
+                >
+                  <Icon
+                    size={18}
+                    className={cn(
+                      "flex-shrink-0 transition-colors",
+                      active ? "text-primary" : "text-ink-soft group-hover:text-ink",
+                    )}
+                  />
+                  <span className="truncate">{label}</span>
+                  {active && (
+                    <ChevronRight className="w-3.5 h-3.5 ml-auto text-primary flex-shrink-0" />
+                  )}
+                </Link>
+              );
+            })}
+          </div>
         ))}
       </nav>
 
-      {/* Quick link to sample menu */}
-      <div className="px-3 mb-3">
-        <a
-          href="/menu/spice-garden"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-2 px-3 py-2.5 bg-orange-500/10 hover:bg-orange-500/15 text-orange-600 dark:text-orange-400 rounded-xl text-xs font-medium transition-all"
+      {/* Utility links & Logout */}
+      <div className="px-3 pb-4 pt-3 border-t border-line space-y-1.5">
+        <Link
+          href="/scanner"
+          onClick={() => setMobileOpen(false)}
+          className="flex items-center gap-2.5 px-3 py-2.5 bg-surface-subtle hover:bg-primary-soft/60 text-primary-active rounded-xl text-xs font-semibold transition-colors"
         >
-          <QrCode className="w-4 h-4" />
-          View Demo Menu
+          <Camera className="w-4 h-4 flex-shrink-0" />
+          <span>Table QR Scanner</span>
           <ChevronRight className="w-3.5 h-3.5 ml-auto" />
-        </a>
-      </div>
+        </Link>
 
-      {/* Logout */}
-      <div className="px-3 pb-4 border-t border-slate-200 dark:border-slate-700 pt-3">
         <button
+          type="button"
           onClick={handleLogout}
-          className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:bg-red-50 dark:hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 transition-all w-full"
+          className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-ink-muted hover:bg-red-50 hover:text-red-700 transition-colors w-full"
         >
           <LogOut size={18} className="flex-shrink-0" />
-          Sign Out
+          <span>Sign Out</span>
         </button>
       </div>
     </div>
@@ -120,34 +142,36 @@ export default function DashboardSidebar() {
   return (
     <>
       {/* Desktop sidebar */}
-      <aside className="hidden lg:flex flex-col fixed left-0 top-0 bottom-0 w-64 bg-white dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 z-40">
+      <aside className="hidden lg:flex flex-col fixed left-0 top-0 bottom-0 w-64 bg-surface border-r border-line z-40">
         <SidebarContent />
       </aside>
 
       {/* Mobile toggle */}
       <button
+        type="button"
         onClick={() => setMobileOpen(true)}
-        className="lg:hidden fixed top-4 left-4 z-50 w-9 h-9 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center shadow-sm"
+        aria-label="Open navigation menu"
+        className="lg:hidden fixed top-3.5 left-3.5 z-50 w-9 h-9 bg-surface rounded-xl border border-line flex items-center justify-center shadow-sm text-ink"
       >
-        <Menu className="w-4.5 h-4.5 text-slate-600 dark:text-slate-300" size={18} />
+        <Menu size={18} />
       </button>
 
       {/* Mobile sidebar */}
       {mobileOpen && (
         <>
           <div
-            className="lg:hidden fixed inset-0 bg-black/50 z-40 backdrop-blur-sm"
+            className="lg:hidden fixed inset-0 bg-ink/40 z-40 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="lg:hidden fixed left-0 top-0 bottom-0 w-72 bg-white dark:bg-slate-800 z-50 shadow-2xl">
-            <div className="absolute top-4 right-4">
-              <button
-                onClick={() => setMobileOpen(false)}
-                className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700"
-              >
-                <X className="w-4 h-4 text-slate-500" />
-              </button>
-            </div>
+          <aside className="lg:hidden fixed left-0 top-0 bottom-0 w-72 bg-surface z-50 shadow-2xl border-r border-line">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(false)}
+              aria-label="Close navigation menu"
+              className="absolute top-3.5 right-3.5 w-8 h-8 flex items-center justify-center rounded-lg hover:bg-surface-muted text-ink-muted"
+            >
+              <X className="w-4 h-4" />
+            </button>
             <SidebarContent />
           </aside>
         </>

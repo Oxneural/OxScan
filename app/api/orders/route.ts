@@ -4,6 +4,7 @@ import { prisma, serializable } from "@/lib/prisma";
 import { canServe, currentStaff } from "@/lib/staff";
 
 import { guestSession } from "@/lib/dining";
+import { activeTickets } from "@/lib/tickets";
 
 
 const error = (message: string, status: number) =>
@@ -93,18 +94,7 @@ export async function GET(request: NextRequest) {
   const restaurantId = request.nextUrl.searchParams.get("restaurantId") || "";
   if (!canServe(await currentStaff(), restaurantId, roles))
     return error("Access denied.", 403);
-  const orders = await prisma.tableOrder.findMany({
-    where: { restaurantId, status: { not: "Served" } },
-    orderBy: { createdAt: "asc" },
-    select: {
-      id: true,
-      tableLabel: true,
-      source: true,
-      status: true,
-      createdAt: true,
-      lines: true,
-    },
-  });
+  const orders = await activeTickets(restaurantId);
   return NextResponse.json(orders, {
     headers: { "Cache-Control": "private, no-store" },
   });

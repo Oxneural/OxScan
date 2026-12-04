@@ -10,12 +10,13 @@ import {
   Pencil,
   Trash2,
   Check,
-  X,
   AlertCircle,
-  Leaf,
-  Drumstick,
   UtensilsCrossed,
+  Search,
+  RotateCcw,
 } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
+import { Modal } from "@/components/ui/Modal";
 import { formatPrice } from "@/lib/utils";
 
 type Category = {
@@ -67,7 +68,7 @@ function ItemForm({
   onSave: () => void;
   onClose: () => void;
 }) {
-  const {id:restaurantId}=useParams();
+  const { id: restaurantId } = useParams();
   const [form, setForm] = useState({
     ...emptyItem,
     categoryId,
@@ -87,7 +88,12 @@ function ItemForm({
     setSaving(true);
     setError("");
     try {
-      const payload = { ...form, description:form.description ?? "",imageUrl:form.imageUrl ?? "", price: parseFloat(form.price) };
+      const payload = {
+        ...form,
+        description: form.description ?? "",
+        imageUrl: form.imageUrl ?? "",
+        price: parseFloat(form.price),
+      };
       const url = initial?.id ? `/api/menu/${initial.id}` : "/api/menu";
       const method = initial?.id ? "PUT" : "POST";
       const res = await fetch(url, {
@@ -110,132 +116,160 @@ function ItemForm({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 w-full max-w-md shadow-2xl max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="font-semibold text-slate-900 dark:text-white">
-            {initial ? "Edit Item" : "Add Menu Item"}
-          </h3>
-          <button onClick={onClose} className="w-8 h-8 rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-700">
-            <X className="w-4 h-4 text-slate-500" />
-          </button>
+    <Modal
+      open
+      onClose={onClose}
+      title={initial ? "Edit Item" : "Add Menu Item"}
+      subtitle="Configure dish details, photo, and availability"
+      maxWidthClass="max-w-md"
+    >
+      {error && (
+        <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 text-sm mb-4">
+          <AlertCircle className="w-4 h-4 flex-shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label className="block text-xs font-medium text-ink-muted mb-1.5">
+            Category *
+          </label>
+          <select
+            value={form.categoryId}
+            onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
+            className="input"
+            required
+          >
+            <option value="">Select category</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.icon} {c.name}
+              </option>
+            ))}
+          </select>
         </div>
 
-        {error && (
-          <div className="flex items-center gap-2 bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 rounded-xl px-4 py-3 text-sm mb-4">
-            <AlertCircle className="w-4 h-4 flex-shrink-0" />
-            {error}
-          </div>
-        )}
+        <div>
+          <label className="block text-xs font-medium text-ink-muted mb-1.5">
+            Item Name *
+          </label>
+          <input
+            type="text"
+            value={form.name}
+            onChange={(e) => setForm({ ...form, name: e.target.value })}
+            placeholder="Butter Chicken"
+            required
+            className="input"
+          />
+        </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Category *</label>
-            <select
-              value={form.categoryId}
-              onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
-              className="input"
-              required
+        <div>
+          <label className="block text-xs font-medium text-ink-muted mb-1.5">
+            Description
+          </label>
+          <textarea
+            value={form.description ?? ""}
+            onChange={(e) => setForm({ ...form, description: e.target.value })}
+            placeholder="Tender chicken in rich, creamy tomato-based sauce..."
+            rows={2}
+            className="input resize-none"
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-ink-muted mb-1.5">
+            Price (₹) *
+          </label>
+          <input
+            type="number"
+            value={form.price}
+            onChange={(e) => setForm({ ...form, price: e.target.value })}
+            placeholder="280"
+            min="0"
+            step="0.01"
+            required
+            className="input"
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-ink-muted mb-1.5">
+            Image URL
+          </label>
+          <input
+            type="text"
+            value={form.imageUrl ?? ""}
+            onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
+            placeholder="https://images.unsplash.com/..."
+            className="input"
+          />
+        </div>
+
+        <label className="block text-xs font-medium text-ink-muted">
+          Upload food photo
+          <input
+            className="input mt-1.5"
+            type="file"
+            accept="image/png,image/webp,image/jpeg"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              setSaving(true);
+              setError("");
+              try {
+                const res = await fetch("/api/images?restaurant=" + restaurantId, {
+                  method: "POST",
+                  body: file,
+                });
+                const result = await res.json();
+                if (!res.ok) throw new Error(result.error);
+                setForm((prev) => ({ ...prev, imageUrl: result.url }));
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "Upload failed.");
+              } finally {
+                setSaving(false);
+              }
+            }}
+          />
+        </label>
+
+        <div className="grid grid-cols-3 gap-2.5">
+          {[
+            { key: "isVeg", label: "Veg", activeClass: "bg-emerald-600 text-white border-transparent" },
+            { key: "isAvailable", label: "Available", activeClass: "bg-primary text-white border-transparent" },
+            { key: "isFeatured", label: "Featured", activeClass: "bg-terracotta text-white border-transparent" },
+          ].map(({ key, label, activeClass }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setForm({ ...form, [key]: !form[key as keyof typeof form] })}
+              className={`py-2 px-3 rounded-xl text-xs font-semibold transition-all border ${
+                form[key as keyof typeof form]
+                  ? activeClass
+                  : "bg-canvas text-ink-muted border-line"
+              }`}
             >
-              <option value="">Select category</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.icon} {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Item Name *</label>
-            <input
-              type="text"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="Butter Chicken"
-              required
-              className="input"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Description</label>
-            <textarea
-              value={form.description ?? ""}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-              placeholder="Tender chicken in rich, creamy tomato-based sauce..."
-              rows={2}
-              className="input resize-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Price (₹) *</label>
-            <input
-              type="number"
-              value={form.price}
-              onChange={(e) => setForm({ ...form, price: e.target.value })}
-              placeholder="280"
-              min="0"
-              step="0.01"
-              required
-              className="input"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Image URL</label>
-            <input
-              type="text"
-              value={form.imageUrl ?? ""}
-              onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
-              placeholder="https://images.unsplash.com/..."
-              className="input"
-            />
-          </div>
-
-          {/* Toggles */}
-          <label className="block">Upload food photo<input className="input" type="file" accept="image/png,image/webp,image/jpeg" onChange={async e=>{
-            const file=e.target.files?.[0];if(!file)return;setSaving(true);setError("");
-            try{const res=await fetch("/api/images?restaurant="+restaurantId,{method:"POST",body:file});const result=await res.json();if(!res.ok)throw new Error(result.error);setForm(prev=>({...prev,imageUrl:result.url}));}catch(err){setError(err instanceof Error?err.message:"Upload failed.");}finally{setSaving(false);}
-          }}/></label>
-          <div className="grid grid-cols-3 gap-3">
-            {[
-              { key: "isVeg", label: "Veg", activeColor: "bg-green-500" },
-              { key: "isAvailable", label: "Available", activeColor: "bg-blue-500" },
-              { key: "isFeatured", label: "Featured", activeColor: "bg-orange-500" },
-            ].map(({ key, label, activeColor }) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setForm({ ...form, [key]: !form[key as keyof typeof form] })}
-                className={`py-2 px-3 rounded-xl text-xs font-medium transition-all border ${
-                  form[key as keyof typeof form]
-                    ? `${activeColor} text-white border-transparent`
-                    : "bg-slate-50 dark:bg-slate-700 text-slate-500 border-slate-200 dark:border-slate-600"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex gap-3 pt-2">
-            <button type="button" onClick={onClose} className="flex-1 btn-secondary">
-              Cancel
+              {label}
             </button>
-            <button type="submit" disabled={saving} className="flex-1 btn-primary flex items-center justify-center gap-2">
-              {saving ? (
-                <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              ) : (
-                <Check className="w-4 h-4" />
-              )}
-              {initial ? "Save Changes" : "Add Item"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+          ))}
+        </div>
+
+        <div className="flex gap-3 pt-2">
+          <button type="button" onClick={onClose} className="flex-1 btn-secondary text-sm">
+            Cancel
+          </button>
+          <button type="submit" disabled={saving} className="flex-1 btn-primary text-sm">
+            {saving ? (
+              <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+            ) : (
+              <Check className="w-4 h-4" />
+            )}
+            <span>{initial ? "Save Changes" : "Add Item"}</span>
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -247,24 +281,44 @@ export default function MenuManagePage() {
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeCategory, setActiveCategory] = useState<string>("all");
+  const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editItem, setEditItem] = useState<(MenuItem & { categoryId: string }) | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await fetch(`/api/restaurants/${id}`);
-    const data = await res.json();
-    setRestaurant(data.restaurant);
-    setLoading(false);
+    try {
+      const res = await fetch(`/api/restaurants/${id}`);
+      const data = await res.json();
+      setRestaurant(data.restaurant);
+    } finally {
+      setLoading(false);
+    }
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  async function handleDelete(itemId: string, archived:boolean) {
-    
+  async function handleDelete(itemId: string, archived: boolean) {
     setDeleting(itemId);
-    await fetch(`/api/menu/${itemId}`, { method: "PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({archived:!archived}) });
+    await fetch(`/api/menu/${itemId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archived: !archived }),
+    });
+    await load();
+    setDeleting(null);
+  }
+
+  async function toggleAvailability(item: MenuItem) {
+    setDeleting(item.id);
+    await fetch(`/api/menu/${item.id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isAvailable: !item.isAvailable }),
+    });
     await load();
     setDeleting(null);
   }
@@ -272,101 +326,132 @@ export default function MenuManagePage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="w-8 h-8 border-3 border-orange-500 border-t-transparent rounded-full animate-spin" />
+        <div className="w-8 h-8 border-3 border-primary border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
 
-  if (!restaurant) return <div>Restaurant not found</div>;
+  if (!restaurant) return <div className="text-sm text-ink-muted">Restaurant not found</div>;
 
-  const allCategories = restaurant.categories;
+  const q = search.trim().toLowerCase();
+  const allCategories = restaurant.categories.map((cat) => ({
+    ...cat,
+    menuItems: cat.menuItems.filter(
+      (item) =>
+        !q ||
+        item.name.toLowerCase().includes(q) ||
+        (item.description?.toLowerCase().includes(q) ?? false),
+    ),
+  }));
+
   const displayCategories =
     activeCategory === "all"
       ? allCategories
       : allCategories.filter((c) => c.id === activeCategory);
 
-  const totalItems = allCategories.reduce((s, c) => s + c.menuItems.length, 0);
-  const defaultCategoryId = allCategories[0]?.id || "";
+  const totalItems = restaurant.categories.reduce((s, c) => s + c.menuItems.length, 0);
+  const defaultCategoryId = restaurant.categories[0]?.id || "";
 
   return (
     <div className="space-y-5 max-w-6xl">
-      {/* Back + Header */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-3">
+      {/* Header Toolbar */}
+      <div className="card p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <button
+            type="button"
             onClick={() => router.back()}
-            className="w-9 h-9 rounded-xl flex items-center justify-center bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-all"
+            aria-label="Go back"
+            className="w-9 h-9 rounded-xl flex items-center justify-center bg-canvas border border-line hover:bg-surface-muted transition-colors flex-shrink-0"
           >
-            <ArrowLeft className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+            <ArrowLeft className="w-4 h-4 text-ink" />
           </button>
-          <div>
-            <h2 className="font-display font-bold text-slate-900 dark:text-white">
+          <div className="min-w-0">
+            <h2 className="font-display font-semibold text-ink text-lg truncate">
               {restaurant.name}
             </h2>
-            <p className="text-xs text-slate-500">{totalItems} menu items across {allCategories.length} categories</p>
+            <p className="text-xs text-ink-muted">
+              {totalItems} menu items across {restaurant.categories.length} categories
+            </p>
           </div>
         </div>
-        <button
-          onClick={() => setShowForm(true)}
-          className="btn-primary flex items-center gap-2 text-sm"
-        >
-          <Plus className="w-4 h-4" />
-          Add Item
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative min-w-[180px]">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-soft" />
+            <input
+              type="text"
+              placeholder="Search dishes..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="input pl-9 py-2 text-xs sm:text-sm"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowForm(true)}
+            className="btn-primary text-xs sm:text-sm"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Item</span>
+          </button>
+        </div>
       </div>
 
       {/* Category tabs */}
       <div className="flex gap-2 overflow-x-auto pb-1">
         <button
+          type="button"
           onClick={() => setActiveCategory("all")}
-          className={`flex-shrink-0 px-4 py-2 rounded-xl text-sm font-medium transition-all ${
+          className={`flex-shrink-0 px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all border ${
             activeCategory === "all"
-              ? "bg-orange-500 text-white shadow-sm"
-              : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+              ? "bg-primary text-white border-transparent shadow-sm"
+              : "bg-surface text-ink-muted border-line hover:bg-surface-subtle"
           }`}
         >
           All ({totalItems})
         </button>
-        {allCategories.map((cat) => (
+        {restaurant.categories.map((cat) => (
           <button
             key={cat.id}
+            type="button"
             onClick={() => setActiveCategory(cat.id)}
-            className={`flex-shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all ${
+            className={`flex-shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all border ${
               activeCategory === cat.id
-                ? "bg-orange-500 text-white shadow-sm"
-                : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                ? "bg-primary text-white border-transparent shadow-sm"
+                : "bg-surface text-ink-muted border-line hover:bg-surface-subtle"
             }`}
           >
             {cat.icon && <span>{cat.icon}</span>}
-            {cat.name}
-            <span className="opacity-70 text-xs">({cat.menuItems.length})</span>
+            <span>{cat.name}</span>
+            <span className="opacity-75 text-xs">({cat.menuItems.length})</span>
           </button>
         ))}
       </div>
 
       {/* Items by category */}
       {displayCategories.map((cat) => (
-        <div key={cat.id} className="space-y-4">
-          <div className="flex items-center gap-2 px-1 pt-2">
+        <section key={cat.id} className="space-y-3">
+          <div className="flex items-center gap-2 px-1 pt-1">
             {cat.icon && <span className="text-lg">{cat.icon}</span>}
-            <h3 className="font-display font-bold text-slate-800 dark:text-slate-200 text-base">{cat.name}</h3>
-            <span className="text-xs text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full font-medium">{cat.menuItems.length} items</span>
+            <h3 className="font-display font-semibold text-ink text-base">{cat.name}</h3>
+            <Badge tone="neutral">{cat.menuItems.length} items</Badge>
           </div>
 
           {cat.menuItems.length === 0 ? (
-            <div className="card p-8 text-center text-slate-400 text-sm">
+            <div className="card p-8 text-center text-ink-muted text-sm">
               No items in this category
             </div>
           ) : (
-            <div className="grid gap-4">
+            <div className="grid gap-3">
               {cat.menuItems.map((item) => (
                 <div
                   key={item.id}
-                  className="card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:shadow-md transition-all duration-200"
+                  className="card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-line-strong transition-all"
                 >
                   <div className="flex items-center gap-4 flex-1 min-w-0">
                     {item.imageUrl ? (
-                      <div className="relative w-14 h-14 rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-700 flex-shrink-0 border border-slate-200/50 dark:border-slate-700">
+                      <div className="relative w-14 h-14 rounded-xl overflow-hidden bg-surface-muted flex-shrink-0 border border-line">
                         <Image
                           src={item.imageUrl}
                           alt={item.name}
@@ -376,61 +461,73 @@ export default function MenuManagePage() {
                         />
                       </div>
                     ) : (
-                      <div className="w-14 h-14 rounded-xl bg-slate-100 dark:bg-slate-700 overflow-hidden flex-shrink-0 flex items-center justify-center border border-slate-200/50 dark:border-slate-700">
-                        <UtensilsCrossed className="w-6 h-6 text-slate-400" />
+                      <div className="w-14 h-14 rounded-xl bg-surface-muted overflow-hidden flex-shrink-0 flex items-center justify-center border border-line">
+                        <UtensilsCrossed className="w-6 h-6 text-ink-soft" />
                       </div>
                     )}
 
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className={`w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 ${item.isVeg ? "border-green-500 bg-green-50" : "border-red-500 bg-red-50"}`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${item.isVeg ? "bg-green-500" : "bg-red-500"}`} />
+                        <span
+                          className={`w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 ${
+                            item.isVeg
+                              ? "border-emerald-500 bg-emerald-50"
+                              : "border-red-500 bg-red-50"
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              item.isVeg ? "bg-emerald-500" : "bg-red-500"
+                            }`}
+                          />
                         </span>
-                        <h4 className="font-semibold text-slate-900 dark:text-white text-sm">
-                          {item.name}
-                        </h4>
-                        {item.isFeatured && (
-                          <span className="text-[10px] bg-orange-100 dark:bg-orange-500/20 text-orange-600 dark:text-orange-400 px-2 py-0.5 rounded-full font-medium">
-                            Featured
-                          </span>
-                        )}
-                        {item.archived && <span>Archived</span>}
-                        {!item.isAvailable && (
-                          <span className="text-[10px] bg-red-100 dark:bg-red-500/20 text-red-500 px-2 py-0.5 rounded-full font-medium">
-                            Unavailable
-                          </span>
-                        )}
+                        <h4 className="font-semibold text-ink text-sm">{item.name}</h4>
+                        {item.isFeatured && <Badge tone="warning">Featured</Badge>}
+                        {item.archived && <Badge tone="neutral">Archived</Badge>}
+                        {!item.isAvailable && <Badge tone="danger">Unavailable</Badge>}
                       </div>
                       {item.description && (
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-1">{item.description}</p>
+                        <p className="text-xs text-ink-muted mt-1 line-clamp-1">
+                          {item.description}
+                        </p>
                       )}
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-3 flex-shrink-0 pt-3 sm:pt-0 border-t sm:border-0 border-slate-100 dark:border-slate-800">
-                    <span className="font-bold text-slate-900 dark:text-white text-sm sm:mr-2">
+                  <div className="flex items-center justify-between sm:justify-end gap-3 flex-shrink-0 pt-3 sm:pt-0 border-t sm:border-0 border-line">
+                    <span className="font-semibold text-primary text-sm tabular-nums sm:mr-1">
                       {formatPrice(item.price)}
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <button
-                        onClick={() =>
-                          setEditItem({ ...item, categoryId: cat.id })
-                        }
-                        className="w-8 h-8 rounded-xl flex items-center justify-center bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-500 transition-all"
+                        type="button"
+                        onClick={() => void toggleAvailability(item)}
+                        disabled={deleting === item.id}
+                        className="px-2.5 py-1.5 rounded-lg border border-line bg-canvas hover:bg-surface-subtle text-xs font-medium text-ink"
+                      >
+                        {item.isAvailable ? "Mark Sold Out" : "Mark Available"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditItem({ ...item, categoryId: cat.id })}
+                        className="w-8 h-8 rounded-lg flex items-center justify-center border border-line bg-canvas hover:bg-surface-muted text-ink-muted"
                         title="Edit"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
                       <button
-                        onClick={() => handleDelete(item.id,item.archived)}
+                        type="button"
+                        onClick={() => void handleDelete(item.id, item.archived)}
                         disabled={deleting === item.id}
-                        className="w-8 h-8 rounded-xl flex items-center justify-center bg-red-50 dark:bg-red-500/10 hover:bg-red-100 dark:hover:bg-red-500/20 text-red-500 transition-all disabled:opacity-50"
-                        title={item.archived?"Restore":"Archive"}
+                        className="w-8 h-8 rounded-lg flex items-center justify-center bg-red-50 hover:bg-red-100 text-red-600 disabled:opacity-50"
+                        title={item.archived ? "Restore" : "Archive"}
                       >
                         {deleting === item.id ? (
                           <span className="w-3 h-3 border-2 border-red-400 border-t-transparent rounded-full animate-spin" />
+                        ) : item.archived ? (
+                          <RotateCcw className="w-3.5 h-3.5" />
                         ) : (
-                          item.archived?"↶":<Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         )}
                       </button>
                     </div>
@@ -439,17 +536,19 @@ export default function MenuManagePage() {
               ))}
             </div>
           )}
-        </div>
+        </section>
       ))}
 
-      {/* Modals */}
       {(showForm || editItem) && (
         <ItemForm
           categoryId={editItem?.categoryId || defaultCategoryId}
-          categories={allCategories}
+          categories={restaurant.categories}
           initial={editItem || undefined}
-          onSave={load}
-          onClose={() => { setShowForm(false); setEditItem(null); }}
+          onSave={() => void load()}
+          onClose={() => {
+            setShowForm(false);
+            setEditItem(null);
+          }}
         />
       )}
     </div>

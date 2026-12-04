@@ -7,7 +7,8 @@ export function getLocalAppUrl(request: NextRequest): string {
   const proto = request.headers.get("x-forwarded-proto") || "http";
   const cleanProto = proto.endsWith(":") ? proto : `${proto}:`;
 
-  let [hostname, port] = hostHeader.split(":");
+  const [parsedHost, port] = hostHeader.split(":");
+  let hostname = parsedHost;
   
   if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "0.0.0.0") {
     const interfaces = os.networkInterfaces();

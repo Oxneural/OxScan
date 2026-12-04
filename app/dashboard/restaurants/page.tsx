@@ -13,11 +13,17 @@ import {
   ScanLine,
   Eye,
   Download,
-  X,
   Check,
   AlertCircle,
   UtensilsCrossed,
+  Search,
+  LayoutList,
+  LayoutGrid,
+  ConciergeBell,
 } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
+import { DataTable, type DataColumn } from "@/components/ui/DataTable";
+import { Modal } from "@/components/ui/Modal";
 
 type Restaurant = {
   id: string;
@@ -26,9 +32,15 @@ type Restaurant = {
   description: string | null;
   address: string | null;
   phone: string | null;
+  email: string | null;
   isActive: boolean;
   logoUrl: string | null;
-  _count: { scanLogs: number };
+  _count: {
+    scanLogs: number;
+    categories?: number;
+    tables?: number;
+    orders?: number;
+  };
   qrCodes: Array<{ qrDataUrl: string; menuUrl: string; totalScans: number }>;
 };
 
@@ -65,11 +77,12 @@ function QRModal({
 
   useEffect(() => {
     const currentOrigin = typeof window !== "undefined" ? window.location.origin : "";
-    const isLocalhost = (url: string) => url.includes("localhost") || url.includes("127.0.0.1") || url.includes("0.0.0.0");
-    
+    const isLocalhost = (url: string) =>
+      url.includes("localhost") || url.includes("127.0.0.1") || url.includes("0.0.0.0");
+
     const storedIsLocal = qr?.menuUrl ? isLocalhost(qr.menuUrl) : false;
     const currentIsLocal = isLocalhost(currentOrigin);
-    
+
     let needsRegen = !qrData;
     if (qr?.menuUrl) {
       if (storedIsLocal) {
@@ -91,65 +104,64 @@ function QRModal({
   }, [restaurant.id, qrData, qr?.menuUrl]);
 
   const currentOrigin = typeof window !== "undefined" ? window.location.origin : "";
-  const isLocalhost = (url: string) => url.includes("localhost") || url.includes("127.0.0.1") || url.includes("0.0.0.0");
-  const menuUrl = qr?.menuUrl && (!isLocalhost(qr.menuUrl) || isLocalhost(currentOrigin))
-    ? qr.menuUrl
-    : `${currentOrigin}/menu/${restaurant.slug}`;
+  const isLocalhost = (url: string) =>
+    url.includes("localhost") || url.includes("127.0.0.1") || url.includes("0.0.0.0");
+  const menuUrl =
+    qr?.menuUrl && (!isLocalhost(qr.menuUrl) || isLocalhost(currentOrigin))
+      ? qr.menuUrl
+      : `${currentOrigin}/menu/${restaurant.slug}`;
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 w-full max-w-sm shadow-2xl">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="font-semibold text-slate-900 dark:text-white">QR Code</h3>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-700"
-          >
-            <X className="w-4 h-4 text-slate-500" />
-          </button>
-        </div>
-
-        <div className="bg-slate-50 dark:bg-slate-700 rounded-xl p-4 flex items-center justify-center min-h-[200px]">
-          {generating ? (
-            <div className="flex flex-col items-center gap-2">
-              <div className="w-8 h-8 border-3 border-orange-500 border-t-transparent rounded-full animate-spin" />
-              <p className="text-sm text-slate-500">Generating QR code...</p>
-            </div>
-          ) : qrData ? (
-            <Image src={qrData} alt="QR Code" width={200} height={200} />
-          ) : (
-            <p className="text-sm text-slate-500">Failed to generate</p>
-          )}
-        </div>
-
-        <div className="mt-4 p-3 bg-slate-50 dark:bg-slate-700 rounded-xl">
-          <p className="text-xs text-slate-500 mb-1">Menu URL</p>
-          <p className="text-xs text-blue-500 break-all">{menuUrl}</p>
-        </div>
-
-        <div className="flex gap-2 mt-4">
+    <Modal
+      open
+      onClose={onClose}
+      title={`${restaurant.name} · QR Code`}
+      subtitle="Share or download the public menu QR code"
+      maxWidthClass="max-w-sm"
+      footer={
+        <>
           <a
             href={`/menu/${restaurant.slug}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex-1 flex items-center justify-center gap-1.5 text-sm bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 font-medium py-2.5 rounded-xl transition-all"
+            className="btn-secondary flex-1 text-sm"
           >
             <Eye className="w-4 h-4" />
-            Preview
+            <span>Preview</span>
           </a>
           {qrData && (
             <a
               href={qrData}
               download={`qr-${restaurant.slug}.png`}
-              className="flex-1 flex items-center justify-center gap-1.5 text-sm bg-orange-500 hover:bg-orange-600 text-white font-medium py-2.5 rounded-xl transition-all"
+              className="btn-primary flex-1 text-sm"
             >
               <Download className="w-4 h-4" />
-              Download
+              <span>Download</span>
             </a>
           )}
-        </div>
+        </>
+      }
+    >
+      <div className="bg-canvas border border-line rounded-xl p-5 flex items-center justify-center min-h-[220px]">
+        {generating ? (
+          <div className="flex flex-col items-center gap-2">
+            <div className="w-8 h-8 border-3 border-primary border-t-transparent rounded-full animate-spin" />
+            <p className="text-sm text-ink-muted">Generating QR code…</p>
+          </div>
+        ) : qrData ? (
+          <Image src={qrData} alt="QR Code" width={200} height={200} />
+        ) : (
+          <p className="text-sm text-ink-muted">Failed to generate</p>
+        )}
       </div>
-    </div>
+
+      <div className="mt-4 p-3 bg-canvas border border-line rounded-xl">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted mb-1">
+          Menu URL
+        </p>
+        <p className="text-xs text-primary break-all">{menuUrl}</p>
+      </div>
+    </Modal>
   );
 }
 
@@ -193,104 +205,106 @@ function RestaurantForm({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 w-full max-w-md shadow-2xl max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="font-semibold text-slate-900 dark:text-white">
-            {initial?.id ? "Edit Restaurant" : "Add Restaurant"}
-          </h3>
-          <button onClick={onClose} className="w-8 h-8 rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-700">
-            <X className="w-4 h-4 text-slate-500" />
-          </button>
+    <Modal
+      open
+      onClose={onClose}
+      title={initial?.id ? "Edit Restaurant" : "Add Restaurant"}
+      subtitle={
+        initial?.id
+          ? "Update restaurant profile details"
+          : "Create a new restaurant with default categories"
+      }
+      maxWidthClass="max-w-md"
+    >
+      {error && (
+        <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-3 text-sm mb-4">
+          <AlertCircle className="w-4 h-4 flex-shrink-0" />
+          <span>{error}</span>
         </div>
+      )}
 
-        {error && (
-          <div className="flex items-center gap-2 bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 rounded-xl px-4 py-3 text-sm mb-4">
-            <AlertCircle className="w-4 h-4 flex-shrink-0" />
-            {error}
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {!initial?.id && (
+          <div>
+            <label className="block text-xs font-medium text-ink-muted mb-1.5">
+              Restaurant Type *
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              {(["family", "chinese"] as const).map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => setForm({ ...form, restaurantType: type })}
+                  className={`py-3 px-3 rounded-xl text-xs sm:text-sm font-medium transition-all border-2 ${
+                    form.restaurantType === type
+                      ? "border-primary bg-primary-soft/60 text-primary-active"
+                      : "border-line text-ink-muted hover:border-line-strong"
+                  }`}
+                >
+                  {type === "family" ? "🍛 Family Restaurant" : "🥢 Chinese Restaurant"}
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Restaurant Type - only show on create */}
-          {!initial?.id && (
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Restaurant Type *</label>
-              <div className="grid grid-cols-2 gap-3">
-                {(["family", "chinese"] as const).map((type) => (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() => setForm({ ...form, restaurantType: type })}
-                    className={`py-3 px-4 rounded-xl text-sm font-medium transition-all border-2 ${
-                      form.restaurantType === type
-                        ? "border-orange-500 bg-orange-50 dark:bg-orange-500/10 text-orange-600 dark:text-orange-400"
-                        : "border-slate-200 dark:border-slate-600 text-slate-500 dark:text-slate-400"
-                    }`}
-                  >
-                    {type === "family" ? "🍛 Family Restaurant" : "🥢 Chinese Restaurant"}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {[
-            { key: "name", label: "Restaurant Name *", placeholder: "Spice Garden" },
-            { key: "description", label: "Description", placeholder: "Authentic Indian cuisine..." },
-            { key: "address", label: "Address", placeholder: "12, MG Road, Mumbai" },
-            { key: "phone", label: "Phone", placeholder: "+91 98765 43210" },
-            { key: "email", label: "Email", placeholder: "hello@restaurant.com" },
-            { key: "logoUrl", label: "Logo URL", placeholder: "https://..." },
-          ].map(({ key, label, placeholder }) => (
-            <div key={key}>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
-                {label}
-              </label>
-              <input
-                type={key === "email" ? "email" : "text"}
-                value={form[key as keyof FormData] as string}
-                onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-                placeholder={placeholder}
-                required={key === "name"}
-                className="input"
-              />
-            </div>
-          ))}
-
-          <div className="flex gap-3 pt-2">
-            <button type="button" onClick={onClose} className="flex-1 btn-secondary">
-              Cancel
-            </button>
-            <button type="submit" disabled={saving} className="flex-1 btn-primary flex items-center justify-center gap-2">
-              {saving ? (
-                <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              ) : (
-                <Check className="w-4 h-4" />
-              )}
-              {initial?.id ? "Save Changes" : "Create"}
-            </button>
+        {[
+          { key: "name", label: "Restaurant Name *", placeholder: "Spice Garden" },
+          { key: "description", label: "Description", placeholder: "Authentic Indian cuisine..." },
+          { key: "address", label: "Address", placeholder: "12, MG Road, Mumbai" },
+          { key: "phone", label: "Phone", placeholder: "+91 98765 43210" },
+          { key: "email", label: "Email", placeholder: "hello@restaurant.com" },
+          { key: "logoUrl", label: "Logo URL", placeholder: "https://..." },
+        ].map(({ key, label, placeholder }) => (
+          <div key={key}>
+            <label className="block text-xs font-medium text-ink-muted mb-1.5">
+              {label}
+            </label>
+            <input
+              type={key === "email" ? "email" : "text"}
+              value={form[key as keyof FormData] as string}
+              onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+              placeholder={placeholder}
+              required={key === "name"}
+              className="input"
+            />
           </div>
-        </form>
-      </div>
-    </div>
+        ))}
+
+        <div className="flex gap-3 pt-2">
+          <button type="button" onClick={onClose} className="flex-1 btn-secondary text-sm">
+            Cancel
+          </button>
+          <button type="submit" disabled={saving} className="flex-1 btn-primary text-sm">
+            {saving ? (
+              <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+            ) : (
+              <Check className="w-4 h-4" />
+            )}
+            <span>{initial?.id ? "Save Changes" : "Create"}</span>
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
 function RestaurantLogo({ src, name }: { src: string | null; name: string }) {
   const [error, setError] = useState(false);
+  const safeSrc = src && (/^\/(?!\/)|^https?:\/\//i.test(src)) ? src : null;
 
-  if (!src || error) {
+  if (!safeSrc || error) {
     return (
-      <div className="w-full h-full flex items-center justify-center">
-        <Store className="w-5 h-5 text-slate-400" />
+      <div className="w-full h-full flex items-center justify-center bg-surface-muted">
+        <Store className="w-5 h-5 text-ink-soft" />
       </div>
     );
   }
 
   return (
-    <Image
-      src={src}
+    /* eslint-disable-next-line @next/next/no-img-element */
+    <img
+      src={safeSrc}
       alt={name}
       width={48}
       height={48}
@@ -303,6 +317,9 @@ function RestaurantLogo({ src, name }: { src: string | null; name: string }) {
 export default function RestaurantsPage() {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
+  const [viewMode, setViewMode] = useState<"table" | "cards">("table");
   const [showForm, setShowForm] = useState(false);
   const [editTarget, setEditTarget] = useState<Restaurant | null>(null);
   const [qrTarget, setQrTarget] = useState<Restaurant | null>(null);
@@ -310,13 +327,18 @@ export default function RestaurantsPage() {
 
   async function load() {
     setLoading(true);
-    const res = await fetch("/api/restaurants");
-    const data = await res.json();
-    setRestaurants(data.restaurants || []);
-    setLoading(false);
+    try {
+      const res = await fetch("/api/restaurants");
+      const data = await res.json();
+      setRestaurants(data.restaurants || []);
+    } finally {
+      setLoading(false);
+    }
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    void load();
+  }, []);
 
   async function handleDelete(id: string) {
     if (!confirm("Delete this restaurant? This cannot be undone.")) return;
@@ -326,110 +348,293 @@ export default function RestaurantsPage() {
     setDeleting(null);
   }
 
-  return (
-    <div className="space-y-6 max-w-6xl">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            {restaurants.length} restaurant{restaurants.length !== 1 ? "s" : ""}
-          </p>
+  const filtered = restaurants.filter((r) => {
+    const q = search.trim().toLowerCase();
+    const matchesQuery =
+      !q ||
+      r.name.toLowerCase().includes(q) ||
+      r.slug.toLowerCase().includes(q) ||
+      (r.address?.toLowerCase().includes(q) ?? false);
+    const matchesStatus =
+      statusFilter === "all" ||
+      (statusFilter === "active" ? r.isActive : !r.isActive);
+    return matchesQuery && matchesStatus;
+  });
+
+  const columns: DataColumn<Restaurant>[] = [
+    {
+      key: "restaurant",
+      header: "Restaurant",
+      render: (r) => (
+        <div className="flex items-center gap-3 min-w-[180px]">
+          <div className="w-10 h-10 rounded-xl bg-surface-muted overflow-hidden flex-shrink-0 border border-line">
+            <RestaurantLogo src={r.logoUrl} name={r.name} />
+          </div>
+          <div className="min-w-0">
+            <p className="font-semibold text-ink truncate">{r.name}</p>
+            <p className="text-xs text-ink-muted truncate">
+              {r.address || `/${r.slug}`}
+            </p>
+          </div>
         </div>
-        <button
-          onClick={() => setShowForm(true)}
-          className="btn-primary flex items-center gap-2 text-sm"
-        >
-          <Plus className="w-4 h-4" />
-          Add Restaurant
-        </button>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (r) => (
+        <Badge tone={r.isActive ? "success" : "neutral"} dot>
+          {r.isActive ? "Active" : "Inactive"}
+        </Badge>
+      ),
+    },
+    {
+      key: "tables",
+      header: "Tables",
+      align: "right",
+      render: (r) => r._count.tables ?? 0,
+    },
+    {
+      key: "orders",
+      header: "Orders",
+      align: "right",
+      render: (r) => (r._count.orders ?? 0).toLocaleString("en-IN"),
+    },
+    {
+      key: "scans",
+      header: "Scans",
+      align: "right",
+      render: (r) => r._count.scanLogs.toLocaleString("en-IN"),
+    },
+    {
+      key: "manage",
+      header: "Operations",
+      render: (r) => (
+        <div className="inline-flex items-center gap-1.5">
+          <Link
+            href={`/dashboard/restaurants/${r.id}/menu`}
+            prefetch={false}
+            className="px-2.5 py-1.5 rounded-lg border border-line bg-canvas hover:bg-surface-subtle text-xs font-medium text-ink inline-flex items-center gap-1"
+          >
+            <UtensilsCrossed className="w-3.5 h-3.5 text-primary" />
+            <span>Menu</span>
+          </Link>
+          <Link
+            href={`/service?restaurant=${r.id}`}
+            prefetch={false}
+            className="px-2.5 py-1.5 rounded-lg bg-primary-soft/70 hover:bg-primary-soft text-xs font-semibold text-primary-active inline-flex items-center gap-1"
+          >
+            <ConciergeBell className="w-3.5 h-3.5" />
+            <span>Service</span>
+          </Link>
+        </div>
+      ),
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      align: "right",
+      render: (r) => (
+        <div className="inline-flex items-center gap-1.5">
+          <a
+            href={`/menu/${r.slug}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-8 h-8 rounded-lg flex items-center justify-center border border-line bg-canvas hover:bg-surface-muted text-ink-muted"
+            title="View Menu"
+          >
+            <Eye className="w-3.5 h-3.5" />
+          </a>
+          <button
+            type="button"
+            onClick={() => setQrTarget(r)}
+            className="w-8 h-8 rounded-lg flex items-center justify-center bg-primary-soft/70 hover:bg-primary-soft text-primary-active"
+            title="QR Code"
+          >
+            <QrCode className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditTarget(r)}
+            className="w-8 h-8 rounded-lg flex items-center justify-center border border-line bg-canvas hover:bg-surface-muted text-ink-muted"
+            title="Edit"
+          >
+            <Edit2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleDelete(r.id)}
+            disabled={deleting === r.id}
+            className="w-8 h-8 rounded-lg flex items-center justify-center bg-red-50 hover:bg-red-100 text-red-600 disabled:opacity-50"
+            title="Delete"
+          >
+            {deleting === r.id ? (
+              <span className="w-3 h-3 border-2 border-red-400 border-t-transparent rounded-full animate-spin" />
+            ) : (
+              <Trash2 className="w-3.5 h-3.5" />
+            )}
+          </button>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="space-y-5 max-w-7xl">
+      {/* Toolbar */}
+      <div className="card p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[200px]">
+          <div className="relative flex-1 min-w-[180px] max-w-xs">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-soft" />
+            <input
+              type="text"
+              placeholder="Search restaurants..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="input pl-9 py-2 text-xs sm:text-sm"
+            />
+          </div>
+
+          <div className="ui-tabs" role="group" aria-label="Status filter">
+            {(["all", "active", "inactive"] as const).map((status) => (
+              <button
+                key={status}
+                type="button"
+                onClick={() => setStatusFilter(status)}
+                className={`ui-tab capitalize ${statusFilter === status ? "ui-tab-active" : ""}`}
+              >
+                {status}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="ui-tabs hidden sm:inline-flex" role="group" aria-label="View mode">
+            <button
+              type="button"
+              onClick={() => setViewMode("table")}
+              aria-label="Table view"
+              className={`ui-tab px-2.5 ${viewMode === "table" ? "ui-tab-active" : ""}`}
+            >
+              <LayoutList className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("cards")}
+              aria-label="Cards view"
+              className={`ui-tab px-2.5 ${viewMode === "cards" ? "ui-tab-active" : ""}`}
+            >
+              <LayoutGrid className="w-4 h-4" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowForm(true)}
+            className="btn-primary text-xs sm:text-sm"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Restaurant</span>
+          </button>
+        </div>
       </div>
 
-      {/* List */}
+      {/* Content */}
       {loading ? (
         <div className="flex items-center justify-center h-48">
-          <div className="w-8 h-8 border-3 border-orange-500 border-t-transparent rounded-full animate-spin" />
+          <div className="w-8 h-8 border-3 border-primary border-t-transparent rounded-full animate-spin" />
         </div>
       ) : restaurants.length === 0 ? (
-        <div className="card p-16 text-center">
-          <Store className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-          <p className="text-slate-500 font-medium">No restaurants yet</p>
-          <p className="text-slate-400 text-sm mt-1">Create your first one to get started</p>
-          <button onClick={() => setShowForm(true)} className="btn-primary mt-4 text-sm">
+        <div className="card p-12 text-center">
+          <Store className="w-12 h-12 text-ink-soft mx-auto mb-3" />
+          <p className="text-ink font-medium">No restaurants yet</p>
+          <p className="text-ink-muted text-sm mt-1">Create your first one to get started</p>
+          <button type="button" onClick={() => setShowForm(true)} className="btn-primary mt-4 text-sm">
             Create Restaurant
           </button>
         </div>
+      ) : viewMode === "table" ? (
+        <DataTable
+          title="All Restaurants"
+          subtitle={`${filtered.length} of ${restaurants.length} venues shown`}
+          columns={columns}
+          rows={filtered}
+          rowKey={(r) => r.id}
+          emptyTitle="No matching restaurants"
+          emptyDescription="Try clearing your search or status filter."
+        />
       ) : (
-        <div className="grid gap-4">
-          {restaurants.map((r) => (
+        <div className="grid gap-3.5">
+          {filtered.map((r) => (
             <div
               key={r.id}
               className="card p-5 flex flex-col sm:flex-row sm:items-center gap-4"
             >
               <div className="flex items-center gap-4 flex-1 min-w-0">
-                <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-700 overflow-hidden flex-shrink-0">
+                <div className="w-12 h-12 rounded-xl bg-surface-muted overflow-hidden flex-shrink-0 border border-line">
                   <RestaurantLogo src={r.logoUrl} name={r.name} />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="font-semibold text-slate-900 dark:text-white text-sm">{r.name}</h3>
-                    <span
-                      className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                        r.isActive
-                          ? "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400"
-                          : "bg-slate-100 dark:bg-slate-700 text-slate-500"
-                      }`}
-                    >
+                    <h3 className="font-semibold text-ink text-sm">{r.name}</h3>
+                    <Badge tone={r.isActive ? "success" : "neutral"} dot>
                       {r.isActive ? "Active" : "Inactive"}
-                    </span>
+                    </Badge>
                   </div>
                   {r.description && (
-                    <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">{r.description}</p>
+                    <p className="text-xs text-ink-muted mt-0.5 line-clamp-1">{r.description}</p>
                   )}
-                  <div className="flex items-center gap-3 mt-1 text-xs text-slate-400">
-                    <span className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-ink-muted">
+                    <span className="inline-flex items-center gap-1">
                       <ScanLine className="w-3 h-3" />
                       {r._count.scanLogs} scans
                     </span>
+                    <span>{r._count.tables ?? 0} tables</span>
+                    <span>{r._count.orders ?? 0} orders</span>
                     {r.address && <span className="truncate max-w-48">{r.address}</span>}
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 flex-shrink-0">
+              <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
                 <a
                   href={`/menu/${r.slug}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-8 h-8 rounded-xl flex items-center justify-center bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-500 transition-all"
+                  className="w-8 h-8 rounded-xl flex items-center justify-center bg-canvas border border-line hover:bg-surface-muted text-ink-muted"
                   title="View Menu"
                 >
                   <Eye className="w-4 h-4" />
                 </a>
                 <Link
                   href={`/dashboard/restaurants/${r.id}/menu`}
-                  className="w-8 h-8 rounded-xl flex items-center justify-center bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-500 transition-all"
+                  className="w-8 h-8 rounded-xl flex items-center justify-center bg-canvas border border-line hover:bg-surface-muted text-ink-muted"
                   title="Manage Menu Items"
                 >
                   <UtensilsCrossed className="w-4 h-4" />
                 </Link>
                 <button
+                  type="button"
                   onClick={() => setQrTarget(r)}
-                  className="w-8 h-8 rounded-xl flex items-center justify-center bg-orange-50 dark:bg-orange-500/10 hover:bg-orange-100 dark:hover:bg-orange-500/20 text-orange-500 transition-all"
+                  className="w-8 h-8 rounded-xl flex items-center justify-center bg-primary-soft/70 hover:bg-primary-soft text-primary-active"
                   title="QR Code"
                 >
                   <QrCode className="w-4 h-4" />
                 </button>
                 <button
+                  type="button"
                   onClick={() => setEditTarget(r)}
-                  className="w-8 h-8 rounded-xl flex items-center justify-center bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-500 transition-all"
+                  className="w-8 h-8 rounded-xl flex items-center justify-center bg-canvas border border-line hover:bg-surface-muted text-ink-muted"
                   title="Edit"
                 >
                   <Edit2 className="w-4 h-4" />
                 </button>
                 <button
-                  onClick={() => handleDelete(r.id)}
+                  type="button"
+                  onClick={() => void handleDelete(r.id)}
                   disabled={deleting === r.id}
-                  className="w-8 h-8 rounded-xl flex items-center justify-center bg-red-50 dark:bg-red-500/10 hover:bg-red-100 dark:hover:bg-red-500/20 text-red-500 transition-all disabled:opacity-50"
+                  className="w-8 h-8 rounded-xl flex items-center justify-center bg-red-50 hover:bg-red-100 text-red-600 disabled:opacity-50"
                   title="Delete"
                 >
                   {deleting === r.id ? (
@@ -444,12 +649,25 @@ export default function RestaurantsPage() {
         </div>
       )}
 
-      {/* Modals */}
       {(showForm || editTarget) && (
         <RestaurantForm
-          initial={editTarget ? { ...editTarget, description: editTarget.description ?? "", address: editTarget.address ?? "", phone: editTarget.phone ?? "", logoUrl: editTarget.logoUrl ?? "" } : undefined}
-          onSave={load}
-          onClose={() => { setShowForm(false); setEditTarget(null); }}
+          initial={
+            editTarget
+              ? {
+                  ...editTarget,
+                  description: editTarget.description ?? "",
+                  address: editTarget.address ?? "",
+                  phone: editTarget.phone ?? "",
+                  email: editTarget.email ?? "",
+                  logoUrl: editTarget.logoUrl ?? "",
+                }
+              : undefined
+          }
+          onSave={() => void load()}
+          onClose={() => {
+            setShowForm(false);
+            setEditTarget(null);
+          }}
         />
       )}
       {qrTarget && <QRModal restaurant={qrTarget} onClose={() => setQrTarget(null)} />}

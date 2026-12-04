@@ -2,11 +2,9 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { QrCode, Eye, EyeOff, Lock, Mail, ChefHat } from "lucide-react";
+import { QrCode, Eye, EyeOff, Lock, Mail } from "lucide-react";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -29,14 +27,13 @@ export default function LoginPage() {
 
       if (!res.ok) {
         setError(data.error || "Login failed");
+        setLoading(false);
         return;
       }
 
-      router.push(data.user.role === "admin" ? "/dashboard" : "/service");
-      router.refresh();
+      window.location.assign(data.user.role === "admin" ? "/dashboard" : "/service");
     } catch {
       setError("Network error. Please try again.");
-    } finally {
       setLoading(false);
     }
   }
@@ -80,6 +77,7 @@ export default function LoginPage() {
                   className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-transparent text-sm transition-all"
                   placeholder="admin@menuqr.com"
                   required
+                  suppressHydrationWarning
                 />
               </div>
             </div>

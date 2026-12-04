@@ -1,16 +1,18 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 export default function LiveUpdates() {
   const router = useRouter();
+  const [pending, startTransition] = useTransition();
 
   useEffect(() => {
     function refresh() {
-      if (document.visibilityState !== "visible") return;
-      router.refresh();
-      window.dispatchEvent(new Event("tickets-changed"));
+      if (pending || !navigator.onLine || document.visibilityState !== "visible") return;
+      startTransition(() => {
+        router.refresh();
+      });
     }
 
     const timer = window.setInterval(refresh, 6000);
@@ -22,7 +24,7 @@ export default function LiveUpdates() {
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("online", refresh);
     };
-  }, [router]);
+  }, [pending, router]);
 
   return null;
 }

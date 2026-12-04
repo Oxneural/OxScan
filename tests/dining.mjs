@@ -117,6 +117,12 @@ try {
     reception = await open("reception"),
     kitchen = await open("kitchen"),
     guest = await open();
+  let kitchenTicketFetches = 0;
+  kitchen.on("request", (request) => {
+    if (request.method() === "GET" && new URL(request.url()).pathname === "/api/orders") {
+      kitchenTicketFetches += 1;
+    }
+  });
   const manage = "/api/dining/manage?restaurant=" + venue.id;
   await expect(
     admin.getByText("Super Admin", { exact: true }).first(),
@@ -206,6 +212,7 @@ try {
   await expect(guest.getByText(/#.+Preparing/)).toBeVisible();
   await kitchen.getByRole("button", { name: "Mark ready" }).click();
   await reception.getByRole("button", { name: "Mark served" }).click();
+  assert.equal(kitchenTicketFetches, 0, "The kitchen receives tickets through the service refresh");
   await order(guest);
   const manual = await reception.context().newPage();
   await manual.goto(
@@ -426,6 +433,13 @@ try {
   }
   assert.equal((await kitchen.request.get(sales)).status(),404);
   assert.equal((await reception.request.get("/service/sales/"+other.id)).status(),404);
+  const statsApi = "/api/dashboard/stats?days=7&restaurantId=" + venue.id;
+  const stats = await admin.request.get(statsApi);
+  assert.equal(stats.status(), 200);
+  const overview = await stats.json();
+  assert.equal(overview.dining.periodRevenuePaise, 59900);
+  assert.equal(overview.dining.paidSessionsCount, 3);
+  assert.equal((await reception.request.get(statsApi)).status(), 401);
   assert.equal((await guest.request.get("/api/health")).status(),200);
   const screenshotDir = process.env.MENUQR_SCREENSHOTS;
   if (screenshotDir) await mkdir(screenshotDir, {recursive:true});

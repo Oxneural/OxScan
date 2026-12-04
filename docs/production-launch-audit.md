@@ -1,0 +1,32 @@
+# Production launch audit
+
+December 3, 2026 · Local `main` at `b05cbda` · Next.js on Vercel with Supabase PostgreSQL
+
+**Decision:** Hold public launch. The ordering workflow passed in an isolated browser test. Use the current deployment for demonstrations, then run one supervised restaurant pilot after the release blockers are resolved.
+
+## Requirement status
+
+| Area | Status | Evidence and remaining work |
+| --- | --- | --- |
+| Permanent table QR and seating | Verified in Chrome with fixture data | The suite decodes the downloadable QR, checks table rename and deactivation, rejects orders without a table pass, covers four-digit codes and throttling, and rejects further orders after settlement. Print and scan every pilot table card on the final public domain. |
+| Guest ordering, tracking and bill request | Verified in Chrome with fixture data | Checkout, additional ordering, status and bill requests work. Cart quantities and the pending request key are stored in memory. Persist the cart and pending submission per dining session, and recover clearly after a reload or lost response. Make the four-digit code step, cart and receipt easier to find. |
+| Reception, kitchen and waiter | Verified for normal flows; correction gap | Receipt, preparation, ready and served states work. Waiter orders and staff deactivation were tested. Settlement currently allows unfinished tickets to stay on the kitchen board, and there is no staff flow to correct a mistaken line before payment. |
+| Menu management and images | Verified in Chrome with fixture data | Menu edits, availability, archive, restore and WebP upload were exercised. Menu images and invoices survived an application restart. Verify photo fallbacks and performance with the actual venue's full menu. |
+| Billing and reporting | Verified in Chrome with fixture data | Tests cover order price snapshots, consolidation, discount, tax, Cash/UPI/Card records, daily and monthly reporting, and invoice access. Settlement checks the expected total. Format invoice and history timestamps explicitly in IST to match sales reporting. Confirm the receipt format with the pilot venue and print it on their printer. |
+| Roles and tenant isolation | Verified on covered paths; hardening pending | Independent admin, reception, kitchen, waiter and guest sessions were tested. Staff access revocation and cross-restaurant denials passed. Add login throttling, a documented staff password reset and session revocation procedure, and a recovery path for shared table-code lockouts. |
+| Synchronization and reconnect | Polling verified in fixture; interrupted network pending | Visible screens poll every six seconds and trigger a refresh on reconnect. Add an explicit stale or reconnecting state, and rehearse a real interruption with a pending guest order and a busy kitchen. |
+| Responsive design and accessibility | Layout checks passed; interaction work pending | The local suite passed 40 viewport checks at 320, 390, 768 and 1280 pixels. Live Chrome checks found no horizontal overflow on login, scanner or Dragon Wok's public menu. Review keyboard focus, checkout dialog dismissal and focus return, touch targets, long menus and a busy ticket board. Physical mobile cameras and printers remain untested. |
+| Deployment and recovery | Public smoke checks passed with one missing venue | Health, login, scanner and Dragon Wok returned 200. Unauthenticated service and dashboard redirected to login. Firdaus returned 404 in both the page and API. Confirm if the venue moved or was disabled before issuing QR cards. The live Git revision, authenticated hosted workflows, Docker and a hosted database restore were outside this verification. |
+
+## Release blockers
+
+1. **Reconcile kitchen tickets and bills.** Define what happens to unserved tickets at settlement. Add a reception-only correction with a reason and staff attribution. Ensure it updates the bill and kitchen together, and protect paid invoices from later changes. Add a regression test for a reopened table with work from its previous session.
+2. **Protect restaurant records.** Super Admin can permanently delete a restaurant and its related records. Replace routine removal with deactivation or archival. Limit permanent deletion to an explicit retention procedure. Confirm the production database credential previously shared in chat has been rotated. Restrict staff login attempts and keep venue previews from writing to the production database.
+3. **Clear release checks.** The production build and standalone TypeScript check passed. Lint reported 15 errors and 2 warnings, and Next.js currently skips lint during builds. The npm production dependency audit reported 33 high and one moderate entries, including transitive entries. Prioritize Sharp on the image-upload path, Zod and Next.js dependencies. Jimp is used by maintenance scripts and can be moved out of runtime dependencies after checking those scripts. Run build, lint, dependency audit and browser tests in CI. [Sharp advisory](https://github.com/advisories/GHSA-f88m-g3jw-g9cj) · [Zod advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
+4. **Make launch and recovery repeatable.** Record the exact production Git revision and migration status. Confirm a hosting plan that allows commercial use and a stable HTTPS origin before printing QR cards. Rehearse restoring a PostgreSQL backup with invoices, table tokens and photos. Assign someone to monitor errors, latency and database usage. Update the older SQLite and SSE instructions to reflect the current architecture. [Vercel terms](https://vercel.com/legal/terms#4-hobby-plan) · [Supabase database backups](https://supabase.com/docs/guides/platform/backups)
+
+## Pilot sign-off
+
+Run a complete service at one restaurant with the intended staff devices and a designated test table. Have two guests and a waiter place orders against one bill. Correct a dish, interrupt Wi-Fi during submission, reconnect the kitchen device, settle and print the invoice, then reopen the same table. Verify the old pass is rejected, the new guests receive the right table, and no duplicate charge or stale kitchen ticket remains. Record ticket delivery and navigation timings on the restaurant network before opening broadly.
+
+This audit used read-only requests against the hosted app and a disposable local PostgreSQL database for all writes. It did not change application code or deploy anything.

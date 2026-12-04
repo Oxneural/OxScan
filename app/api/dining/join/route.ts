@@ -56,13 +56,17 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const isHttps =
+    req.nextUrl.protocol === "https:" ||
+    req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() === "https";
+
   const response = NextResponse.json({ ok: true });
   response.cookies.set(
     "dining-pass",
     await signToken({ purpose: "dining", sessionId: result.sessionId }),
     {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: isHttps,
       sameSite: "strict",
       path: "/",
       maxAge: 86400,

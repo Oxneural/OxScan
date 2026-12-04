@@ -1,427 +1,711 @@
 // app/dashboard/page.tsx
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Store,
   ScanLine,
-  CalendarDays,
-  TrendingUp,
-  Monitor,
-  Smartphone,
-  Globe,
-  ArrowUpRight,
+  IndianRupee,
+  ShoppingBag,
+  Utensils,
+  Receipt,
   RefreshCw,
   Activity,
+  ArrowUpRight,
+  Monitor,
+  Smartphone,
+  ChefHat,
+  CreditCard,
 } from "lucide-react";
 import {
-  LineChart,
-  Line,
+  AreaChart,
+  Area,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  BarChart,
-  Bar,
-  Legend,
 } from "recharts";
-import { formatDateShort, formatTimeOnly } from "@/lib/utils";
+import { KpiCard } from "@/components/ui/KpiCard";
+import { Badge } from "@/components/ui/Badge";
+import { DataTable, type DataColumn } from "@/components/ui/DataTable";
+import { formatDateShort, formatPrice, formatTimeOnly } from "@/lib/utils";
 
-const CHART_COLORS = ["#4D624B", "#B8795B", "#8D9B83", "#576B61", "#9C7655", "#64725D"];
+type RestaurantOption = {
+  id: string;
+  name: string;
+  slug: string;
+  isActive: boolean;
+};
 
-type Stats = {
-  totalRestaurants: number;
-  totalScans: number;
-  dailyScans: number;
-  weeklyScans: number;
-  monthlyScans: number;
+type RestaurantRow = {
+  id: string;
+  name: string;
+  slug: string;
+  isActive: boolean;
+  tablesCount: number;
+  occupiedTablesCount: number;
+  menuItemsCount: number;
+  ordersCount: number;
+  revenueRupees: number;
+  scansCount: number;
+};
+
+type RecentOrder = {
+  id: string;
+  tableLabel: string;
+  source: string;
+  status: string;
+  createdAt: string;
+  restaurantName: string;
+  restaurantSlug: string;
+  totalPaise: number;
+  itemsCount: number;
+};
+
+type RecentScan = {
+  id: string;
+  scannedAt: string;
+  deviceType: string | null;
+  browser: string | null;
+  country: string | null;
+  city: string | null;
+  restaurant: { name: string; slug?: string };
+};
+
+type TopDish = {
+  dishName: string;
+  quantity: number;
+  revenueRupees: number;
 };
 
 type DashboardData = {
-  stats: Stats;
-  recentScans: Array<{
-    id: string;
-    scannedAt: string;
-    deviceType: string | null;
-    browser: string | null;
-    country: string | null;
-    city: string | null;
-    restaurant: { name: string };
-  }>;
-  charts: {
-    dailyTrend: Array<{ date: string; scans: number }>;
-    deviceBreakdown: Array<{ name: string; value: number }>;
-    browserBreakdown: Array<{ name: string; value: number }>;
-    countryBreakdown: Array<{ name: string; value: number }>;
-    topRestaurants: Array<{ name: string; scans: number }>;
+  days: number;
+  restaurants: RestaurantOption[];
+  stats: {
+    totalRestaurants: number;
+    activeRestaurants: number;
+    totalScans: number;
+    dailyScans: number;
+    weeklyScans: number;
+    monthlyScans: number;
+  };
+  dining: {
+    totalRevenuePaise: number;
+    allTimePaidCount: number;
+    periodRevenuePaise: number;
+    todayRevenuePaise: number;
+    paidSessionsCount: number;
+    avgBillPaise: number;
+    activeSessionsCount: number;
+    billRequestedCount: number;
+    totalTablesCount: number;
+    openOrdersCount: number;
+    periodOrdersCount: number;
+    todayOrdersCount: number;
+    periodScansCount: number;
+    activeStaffCount: number;
+  };
+  recentScans: RecentScan[];
+  recentOrders: RecentOrder[];
+  restaurantSummary: RestaurantRow[];
+  diningCharts: {
+    dailyRevenueTrend: Array<{
+      date: string;
+      scans: number;
+      orders: number;
+      revenueRupees: number;
+    }>;
+    paymentMethods: Array<{ name: string; count: number; revenueRupees: number }>;
+    orderSources: Array<{ name: string; count: number }>;
+    topDishes: TopDish[];
   };
 };
 
-function StatCard({
-  icon: Icon,
-  label,
-  value,
-  sub,
-  color,
-}: {
-  icon: React.ElementType;
-  label: string;
-  value: number | string;
-  sub?: string;
-  color: string;
-}) {
-  return (
-    <div className="card p-5">
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{label}</p>
-          <p className="text-2xl font-display font-bold text-slate-900 dark:text-white mt-1">
-            {typeof value === "number" ? value.toLocaleString() : value}
-          </p>
-          {sub && <p className="text-xs text-slate-400 mt-1">{sub}</p>}
-        </div>
-        <div className={`w-11 h-11 rounded-2xl flex items-center justify-center ${color}`}>
-          <Icon className="w-5 h-5 text-white" />
-        </div>
-      </div>
-    </div>
-  );
+const sourceLabels: Record<string, string> = {
+  guest: "QR Menu",
+  waiter: "Waiter",
+  reception: "Reception",
+};
+
+function orderStatusTone(status: string) {
+  if (status === "Served") return "success";
+  if (status === "Ready") return "primary";
+  if (status === "Preparing") return "warning";
+  return "info";
 }
 
 export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [restaurantId, setRestaurantId] = useState("all");
+  const [days, setDays] = useState(30);
+  const [trendMetric, setTrendMetric] = useState<"revenueRupees" | "orders" | "scans">("revenueRupees");
+  const [feedTab, setFeedTab] = useState<"orders" | "scans">("orders");
   const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
 
-  async function fetchData() {
+  const fetchData = useCallback(async (signal: AbortSignal) => {
     setLoading(true);
     try {
-      const res = await fetch("/api/dashboard/stats");
+      const params = new URLSearchParams({
+        restaurantId,
+        days: String(days),
+      });
+      const res = await fetch(`/api/dashboard/stats?${params}`, {
+        cache: "no-store",
+        signal,
+      });
+      if (!res.ok) throw new Error("Could not load the overview.");
       const json = await res.json();
+      if (signal.aborted) return;
       setData(json);
+      setError("");
       setLastRefresh(new Date());
-    } catch (err) {
-      console.error(err);
+    } catch {
+      if (!signal.aborted) setError("Could not load the overview. Check your connection and try again.");
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-  }
+  }, [restaurantId, days]);
 
   useEffect(() => {
-    fetchData();
-    const interval = setInterval(fetchData, 30000); // refresh every 30s
-    return () => clearInterval(interval);
-  }, []);
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      if (document.visibilityState === "visible") await fetchData(controller.signal);
+      if (!controller.signal.aborted) timer = setTimeout(refresh, 30_000);
+    }
+    void refresh();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [fetchData, retry]);
 
   if (loading && !data) {
     return (
       <div className="flex items-center justify-center h-64">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-10 h-10 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" />
-          <p className="text-sm text-slate-500">Loading dashboard...</p>
+          <div className="w-9 h-9 border-3 border-primary border-t-transparent rounded-full animate-spin" />
+          <p className="text-sm text-ink-muted">Loading overview…</p>
         </div>
       </div>
     );
   }
 
-  if (!data) return null;
+  if (!data) return (
+    <div className="card p-5">
+      <p role="alert">{error}</p>
+      <button type="button" className="btn-outline mt-3" onClick={() => setRetry((n) => n + 1)}>Try again</button>
+    </div>
+  );
 
-  const { stats, recentScans, charts } = data;
-  const trendData = charts.dailyTrend.map((d) => ({
-    date: new Date(d.date).toLocaleDateString("en-IN", { month: "short", day: "numeric" }),
-    scans: d.scans,
+  const { stats, dining, recentScans, recentOrders, restaurantSummary, diningCharts } = data;
+  const trendData = diningCharts.dailyRevenueTrend.map((d) => ({
+    ...d,
+    label: new Date(d.date + "T00:00:00Z").toLocaleDateString("en-IN", {
+      month: "short",
+      day: "numeric",
+    }),
   }));
+
+  const metricLabel =
+    trendMetric === "revenueRupees"
+      ? "Revenue (₹)"
+      : trendMetric === "orders"
+        ? "Dining Orders"
+        : "QR Scans";
+
+  const restaurantColumns: DataColumn<RestaurantRow>[] = [
+    {
+      key: "name",
+      header: "Restaurant",
+      render: (r) => (
+        <div className="min-w-0">
+          <p className="font-semibold text-ink truncate">{r.name}</p>
+          <p className="text-xs text-ink-muted truncate">/{r.slug}</p>
+        </div>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (r) => (
+        <Badge tone={r.isActive ? "success" : "neutral"} dot>
+          {r.isActive ? "Active" : "Inactive"}
+        </Badge>
+      ),
+    },
+    {
+      key: "tables",
+      header: "Floor (Occupied)",
+      align: "right",
+      render: (r) => (
+        <span className="font-medium">
+          {r.occupiedTablesCount} / {r.tablesCount}
+        </span>
+      ),
+    },
+    {
+      key: "menu",
+      header: "Menu Items",
+      align: "right",
+      render: (r) => r.menuItemsCount,
+    },
+    {
+      key: "orders",
+      header: `Orders (${days}d)`,
+      align: "right",
+      render: (r) => r.ordersCount.toLocaleString("en-IN"),
+    },
+    {
+      key: "revenue",
+      header: `Revenue (${days}d)`,
+      align: "right",
+      render: (r) => <span className="font-semibold text-primary">{formatPrice(r.revenueRupees)}</span>,
+    },
+    {
+      key: "scans",
+      header: `Scans (${days}d)`,
+      align: "right",
+      render: (r) => r.scansCount.toLocaleString("en-IN"),
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      align: "right",
+      render: (r) => (
+        <div className="inline-flex items-center gap-1.5">
+          <Link
+            href={`/dashboard/restaurants/${r.id}/menu`}
+            className="px-2.5 py-1 rounded-lg border border-line bg-canvas hover:bg-surface-subtle text-xs font-medium text-ink"
+          >
+            Menu
+          </Link>
+          <Link
+            href={`/service?restaurant=${r.id}`}
+            className="px-2.5 py-1 rounded-lg bg-primary-soft/70 hover:bg-primary-soft text-xs font-semibold text-primary-active"
+          >
+            Service
+          </Link>
+        </div>
+      ),
+    },
+  ];
+
+  const dishColumns: DataColumn<TopDish>[] = [
+    {
+      key: "dish",
+      header: "Dish",
+      render: (d) => <span className="font-medium text-ink">{d.dishName}</span>,
+    },
+    {
+      key: "qty",
+      header: "Qty Sold",
+      align: "right",
+      render: (d) => d.quantity,
+    },
+    {
+      key: "rev",
+      header: "Revenue",
+      align: "right",
+      render: (d) => <span className="font-semibold text-primary">{formatPrice(d.revenueRupees)}</span>,
+    },
+  ];
+
+  const orderColumns: DataColumn<RecentOrder>[] = [
+    {
+      key: "table",
+      header: "Table / Venue",
+      render: (o) => (
+        <div>
+          <p className="font-semibold text-ink text-xs">
+            Table {o.tableLabel} · #{o.id.slice(-6).toUpperCase()}
+          </p>
+          <p className="text-[11px] text-ink-muted">{o.restaurantName}</p>
+        </div>
+      ),
+    },
+    {
+      key: "source",
+      header: "Source",
+      render: (o) => (
+        <Badge tone="neutral">{sourceLabels[o.source] ?? o.source}</Badge>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (o) => <Badge tone={orderStatusTone(o.status)}>{o.status}</Badge>,
+    },
+    {
+      key: "amount",
+      header: "Amount",
+      align: "right",
+      render: (o) => (
+        <div>
+          <p className="font-semibold text-xs">{formatPrice(o.totalPaise / 100)}</p>
+          <p className="text-[10px] text-ink-muted">{o.itemsCount} items</p>
+        </div>
+      ),
+    },
+    {
+      key: "time",
+      header: "Time",
+      align: "right",
+      render: (o) => (
+        <span className="text-xs text-ink-muted">{formatTimeOnly(o.createdAt)}</span>
+      ),
+    },
+  ];
+
+  const scanColumns: DataColumn<RecentScan>[] = [
+    {
+      key: "venue",
+      header: "Restaurant",
+      render: (s) => <span className="font-medium text-xs">{s.restaurant.name}</span>,
+    },
+    {
+      key: "device",
+      header: "Device",
+      render: (s) => (
+        <span className="inline-flex items-center gap-1 text-xs capitalize text-ink-muted">
+          {s.deviceType === "mobile" ? (
+            <Smartphone className="w-3.5 h-3.5 text-primary" />
+          ) : (
+            <Monitor className="w-3.5 h-3.5 text-ink-soft" />
+          )}
+          {s.deviceType || "desktop"}
+        </span>
+      ),
+    },
+    {
+      key: "browser",
+      header: "Browser",
+      render: (s) => <span className="text-xs text-ink-muted">{s.browser || "—"}</span>,
+    },
+    {
+      key: "location",
+      header: "Location",
+      render: (s) => (
+        <span className="text-xs text-ink-muted">
+          {[s.city, s.country].filter(Boolean).join(", ") || "—"}
+        </span>
+      ),
+    },
+    {
+      key: "when",
+      header: "When",
+      align: "right",
+      render: (s) => (
+        <span className="text-xs text-ink-muted">
+          {formatDateShort(s.scannedAt)} · {formatTimeOnly(s.scannedAt)}
+        </span>
+      ),
+    },
+  ];
+
+  const totalPayments = diningCharts.paymentMethods.reduce((s, p) => s + p.revenueRupees, 0);
+  const totalOrdersSource = diningCharts.orderSources.reduce((s, o) => s + o.count, 0);
 
   return (
     <div className="space-y-6 max-w-7xl">
-      {/* Top bar */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 text-xs text-slate-400">
-          <Activity className="w-3.5 h-3.5 text-green-500" />
-          <span>Live — refreshes every 30s</span>
-          <span>· Last updated {lastRefresh.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</span>
-        </div>
-        <button
-          onClick={fetchData}
-          className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-orange-500 transition-colors"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-          Refresh
-        </button>
-      </div>
-
-      {/* Stats grid */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-        <StatCard
-          icon={Store}
-          label="Restaurants"
-          value={stats.totalRestaurants}
-          sub="Total active"
-          color="bg-[#4D624B]"
-        />
-        <StatCard
-          icon={ScanLine}
-          label="Total Scans"
-          value={stats.totalScans}
-          sub="All time"
-          color="bg-orange-500"
-        />
-        <StatCard
-          icon={TrendingUp}
-          label="Today"
-          value={stats.dailyScans}
-          sub="Scans today"
-          color="bg-[#B8795B]"
-        />
-        <StatCard
-          icon={CalendarDays}
-          label="This Week"
-          value={stats.weeklyScans}
-          sub="Last 7 days"
-          color="bg-[#64725D]"
-        />
-        <StatCard
-          icon={Globe}
-          label="This Month"
-          value={stats.monthlyScans}
-          sub="Current month"
-          color="bg-[#576B61]"
-        />
-      </div>
-
-      {/* Charts row 1 */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Trend chart */}
-        <div className="card p-5 lg:col-span-2">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h3 className="font-semibold text-slate-900 dark:text-white text-sm">Scan Trend</h3>
-              <p className="text-xs text-slate-400">Last 30 days</p>
-            </div>
-            <div className="text-xs text-orange-500 font-medium bg-orange-50 dark:bg-orange-500/10 px-2 py-1 rounded-lg">
-              {stats.monthlyScans} this month
-            </div>
-          </div>
-          <ResponsiveContainer width="100%" height={200}>
-            <LineChart data={trendData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" strokeOpacity={0.5} />
-              <XAxis
-                dataKey="date"
-                tick={{ fontSize: 10, fill: "#94a3b8" }}
-                tickLine={false}
-                interval={4}
-              />
-              <YAxis tick={{ fontSize: 10, fill: "#94a3b8" }} tickLine={false} axisLine={false} />
-              <Tooltip
-                contentStyle={{
-                  background: "#1e293b",
-                  border: "none",
-                  borderRadius: "12px",
-                  fontSize: "12px",
-                  color: "#f1f5f9",
-                }}
-              />
-              <Line
-                type="monotone"
-                dataKey="scans"
-                stroke="#4D624B"
-                strokeWidth={2.5}
-                dot={false}
-                activeDot={{ r: 5, fill: "#4D624B" }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-
-        {/* Device breakdown */}
-        <div className="card p-5">
-          <h3 className="font-semibold text-slate-900 dark:text-white text-sm mb-1">Devices</h3>
-          <p className="text-xs text-slate-400 mb-4">Last 30 days</p>
-          <ResponsiveContainer width="100%" height={160}>
-            <PieChart>
-              <Pie
-                data={charts.deviceBreakdown}
-                cx="50%"
-                cy="50%"
-                innerRadius={45}
-                outerRadius={70}
-                dataKey="value"
-                paddingAngle={3}
-              >
-                {charts.deviceBreakdown.map((_, i) => (
-                  <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
-                ))}
-              </Pie>
-              <Tooltip
-                contentStyle={{
-                  background: "#1e293b",
-                  border: "none",
-                  borderRadius: "12px",
-                  fontSize: "12px",
-                  color: "#f1f5f9",
-                }}
-              />
-            </PieChart>
-          </ResponsiveContainer>
-          <div className="space-y-1.5 mt-2">
-            {charts.deviceBreakdown.map((d, i) => (
-              <div key={d.name} className="flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full flex-shrink-0"
-                    style={{ background: CHART_COLORS[i % CHART_COLORS.length] }}
-                  />
-                  <span className="capitalize text-slate-600 dark:text-slate-300">{d.name}</span>
-                </div>
-                <span className="font-medium text-slate-900 dark:text-white">{d.value}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Charts row 2 */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Browser breakdown */}
-        <div className="card p-5">
-          <h3 className="font-semibold text-slate-900 dark:text-white text-sm mb-1">Browsers</h3>
-          <p className="text-xs text-slate-400 mb-3">Last 30 days</p>
-          <ResponsiveContainer width="100%" height={180}>
-            <BarChart data={charts.browserBreakdown} layout="vertical">
-              <XAxis type="number" tick={{ fontSize: 10, fill: "#94a3b8" }} tickLine={false} axisLine={false} />
-              <YAxis dataKey="name" type="category" tick={{ fontSize: 10, fill: "#94a3b8" }} tickLine={false} axisLine={false} width={60} />
-              <Tooltip
-                contentStyle={{ background: "#1e293b", border: "none", borderRadius: "12px", fontSize: "12px", color: "#f1f5f9" }}
-              />
-              <Bar dataKey="value" radius={[0, 6, 6, 0]}>
-                {charts.browserBreakdown.map((_, i) => (
-                  <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-
-        {/* Country breakdown */}
-        <div className="card p-5">
-          <h3 className="font-semibold text-slate-900 dark:text-white text-sm mb-1">Countries</h3>
-          <p className="text-xs text-slate-400 mb-3">Last 30 days</p>
-          <div className="space-y-2.5">
-            {charts.countryBreakdown.slice(0, 6).map((c, i) => {
-              const max = charts.countryBreakdown[0]?.value || 1;
-              const pct = Math.round((c.value / max) * 100);
-              return (
-                <div key={c.name}>
-                  <div className="flex items-center justify-between text-xs mb-1">
-                    <span className="text-slate-600 dark:text-slate-300">{c.name || "Unknown"}</span>
-                    <span className="font-medium text-slate-900 dark:text-white">{c.value}</span>
-                  </div>
-                  <div className="h-1.5 bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all"
-                      style={{
-                        width: `${pct}%`,
-                        background: CHART_COLORS[i % CHART_COLORS.length],
-                      }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Top restaurants */}
-        <div className="card p-5">
-          <h3 className="font-semibold text-slate-900 dark:text-white text-sm mb-1">Top Restaurants</h3>
-          <p className="text-xs text-slate-400 mb-3">By total scans</p>
-          <div className="space-y-3">
-            {charts.topRestaurants.map((r, i) => (
-              <div key={r.name} className="flex items-center gap-3">
-                <span className="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-xs font-bold text-slate-500">
-                  {i + 1}
-                </span>
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-medium text-slate-900 dark:text-white truncate">
-                    {r.name}
-                  </p>
-                  <p className="text-[10px] text-slate-400">{r.scans} scans</p>
-                </div>
-                <ArrowUpRight className="w-3.5 h-3.5 text-slate-400" />
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Recent scans table */}
-      <div className="card overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
-          <div>
-            <h3 className="font-semibold text-slate-900 dark:text-white text-sm">Recent Scans</h3>
-            <p className="text-xs text-slate-400">Latest QR scan events</p>
-          </div>
-          <a
-            href="/dashboard/scans"
-            className="text-xs text-orange-500 hover:text-orange-600 font-medium flex items-center gap-1"
+      {error && <p role="alert" className="text-sm text-danger">{error} Showing the last loaded data.</p>}
+      {/* Toolbar: Venue filter, timeframe, refresh */}
+      <div className="card p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            aria-label="Filter by restaurant"
+            value={restaurantId}
+            onChange={(e) => setRestaurantId(e.target.value)}
+            className="input w-auto min-w-[180px] py-2 text-xs sm:text-sm"
           >
-            View all <ArrowUpRight className="w-3 h-3" />
-          </a>
+            <option value="all">All Restaurants ({stats.totalRestaurants})</option>
+            {data.restaurants.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+
+          <div className="ui-tabs" role="group" aria-label="Time range">
+            {[7, 30, 90].map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setDays(d)}
+                className={`ui-tab ${days === d ? "ui-tab-active" : ""}`}
+              >
+                {d}D
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-slate-100 dark:border-slate-700">
-                <th className="px-5 py-3 text-left text-xs font-medium text-slate-400">Restaurant</th>
-                <th className="px-5 py-3 text-left text-xs font-medium text-slate-400">Date</th>
-                <th className="px-5 py-3 text-left text-xs font-medium text-slate-400">Timing</th>
-                <th className="px-5 py-3 text-left text-xs font-medium text-slate-400">Device</th>
-                <th className="px-5 py-3 text-left text-xs font-medium text-slate-400">Browser</th>
-                <th className="px-5 py-3 text-left text-xs font-medium text-slate-400">Location</th>
-              </tr>
-            </thead>
-            <tbody>
-              {recentScans.map((scan) => (
-                <tr
-                  key={scan.id}
-                  className="border-b border-slate-50 dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors"
+
+        <div className="flex items-center gap-3 text-xs text-ink-muted">
+          <span className="inline-flex items-center gap-1.5">
+            <Activity className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Updated {formatTimeOnly(lastRefresh)}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setRetry((n) => n + 1)}
+            disabled={loading}
+            className="btn-outline px-3 py-1.5 min-h-[34px] text-xs"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
+      </div>
+
+      {/* KPI Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+        <KpiCard
+          label={`Revenue (${days}d)`}
+          value={formatPrice(Math.round(dining.periodRevenuePaise / 100))}
+          sub={`Today ${formatPrice(Math.round(dining.todayRevenuePaise / 100))}`}
+          icon={IndianRupee}
+          iconClassName="bg-primary text-white"
+        />
+        <KpiCard
+          label={`Orders (${days}d)`}
+          value={dining.periodOrdersCount}
+          sub={`${dining.todayOrdersCount} placed today`}
+          icon={ShoppingBag}
+          iconClassName="bg-terracotta text-white"
+        />
+        <KpiCard
+          label="Live Tables"
+          value={`${dining.activeSessionsCount} / ${dining.totalTablesCount}`}
+          sub={`${dining.openOrdersCount} open kitchen tickets`}
+          badge={
+            dining.billRequestedCount > 0 ? (
+              <Badge tone="warning">{dining.billRequestedCount} bill req</Badge>
+            ) : undefined
+          }
+          icon={Utensils}
+          iconClassName="bg-primary-hover text-white"
+          href="/service"
+        />
+        <KpiCard
+          label="Avg Paid Bill"
+          value={formatPrice(Math.round(dining.avgBillPaise / 100))}
+          sub={`${dining.paidSessionsCount} settled tables`}
+          icon={Receipt}
+          iconClassName="bg-ink-muted text-white"
+        />
+        <KpiCard
+          label={`QR Scans (${days}d)`}
+          value={dining.periodScansCount}
+          sub={`${stats.dailyScans} today · ${stats.totalScans.toLocaleString("en-IN")} total`}
+          icon={ScanLine}
+          iconClassName="bg-primary-soft text-primary-active"
+          href="/dashboard/scans"
+        />
+        <KpiCard
+          label="Active Venues"
+          value={`${stats.activeRestaurants} / ${stats.totalRestaurants}`}
+          sub={`${dining.activeStaffCount} active staff`}
+          icon={Store}
+          iconClassName="bg-surface-muted text-ink"
+          href="/dashboard/restaurants"
+        />
+      </div>
+
+      {/* Trend Chart + Payment & Source Split */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <section className="card p-5 lg:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 className="text-base font-display font-semibold text-ink">
+                {metricLabel} Trend
+              </h2>
+              <p className="text-xs text-ink-muted">Daily performance (IST) over last {days} days</p>
+            </div>
+            <div className="ui-tabs">
+              {[
+                { key: "revenueRupees", label: "Revenue" },
+                { key: "orders", label: "Orders" },
+                { key: "scans", label: "Scans" },
+              ].map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setTrendMetric(tab.key as typeof trendMetric)}
+                  className={`ui-tab ${trendMetric === tab.key ? "ui-tab-active" : ""}`}
                 >
-                  <td className="px-5 py-3">
-                    <span className="font-medium text-slate-900 dark:text-white text-xs">
-                      {scan.restaurant.name}
-                    </span>
-                  </td>
-                  <td className="px-5 py-3 text-xs text-slate-500">
-                    {formatDateShort(scan.scannedAt)}
-                  </td>
-                  <td className="px-5 py-3 text-xs text-slate-500">
-                    {formatTimeOnly(scan.scannedAt)}
-                  </td>
-                  <td className="px-5 py-3">
-                    <span className="inline-flex items-center gap-1 text-xs">
-                      {scan.deviceType === "mobile" ? (
-                        <Smartphone className="w-3 h-3 text-blue-500" />
-                      ) : (
-                        <Monitor className="w-3 h-3 text-slate-400" />
-                      )}
-                      <span className="capitalize text-slate-600 dark:text-slate-300">
-                        {scan.deviceType || "desktop"}
-                      </span>
-                    </span>
-                  </td>
-                  <td className="px-5 py-3 text-xs text-slate-500">{scan.browser || "—"}</td>
-                  <td className="px-5 py-3 text-xs text-slate-500">
-                    {[scan.city, scan.country].filter(Boolean).join(", ") || "—"}
-                  </td>
-                </tr>
+                  {tab.label}
+                </button>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </div>
+          </div>
+
+          <ResponsiveContainer width="100%" height={240}>
+            <AreaChart data={trendData}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#DCE4D5" strokeOpacity={0.7} />
+              <XAxis
+                dataKey="label"
+                tick={{ fontSize: 10, fill: "#63715D" }}
+                tickLine={false}
+                interval="preserveStartEnd"
+              />
+              <YAxis tick={{ fontSize: 10, fill: "#63715D" }} tickLine={false} axisLine={false} />
+              <Tooltip
+                contentStyle={{
+                  background: "#30352E",
+                  border: "none",
+                  borderRadius: "12px",
+                  fontSize: "12px",
+                  color: "#F7F6F2",
+                }}
+              />
+              <Area
+                type="monotone"
+                dataKey={trendMetric}
+                name={metricLabel}
+                stroke={trendMetric === "orders" ? "#B8795B" : "#4D624B"}
+                strokeWidth={2.5}
+                fill={trendMetric === "orders" ? "#F5EAE4" : "#DCE4D5"}
+              />
+            </AreaChart>
+          </ResponsiveContainer>
+        </section>
+
+        <section className="card p-5 flex flex-col justify-between gap-5">
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h2 className="text-base font-display font-semibold text-ink">Payment Methods</h2>
+                <p className="text-xs text-ink-muted">Settled bills ({days}d)</p>
+              </div>
+              <CreditCard className="w-4 h-4 text-ink-soft" />
+            </div>
+            <div className="space-y-3">
+              {diningCharts.paymentMethods.map((pm) => {
+                const pct = totalPayments > 0 ? Math.round((pm.revenueRupees / totalPayments) * 100) : 0;
+                return (
+                  <div key={pm.name}>
+                    <div className="flex items-center justify-between text-xs mb-1">
+                      <span className="font-medium text-ink">
+                        {pm.name} <span className="text-ink-muted">({pm.count})</span>
+                      </span>
+                      <span className="font-semibold text-ink tabular-nums">
+                        {formatPrice(pm.revenueRupees)} · {pct}%
+                      </span>
+                    </div>
+                    <div className="h-2 bg-surface-muted rounded-full overflow-hidden">
+                      <div className="h-full bg-primary rounded-full" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-line">
+            <div className="flex items-center justify-between mb-2.5">
+              <h3 className="text-sm font-semibold text-ink">Order Channels</h3>
+              <ChefHat className="w-4 h-4 text-ink-soft" />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {diningCharts.orderSources.map((src) => {
+                const pct = totalOrdersSource > 0 ? Math.round((src.count / totalOrdersSource) * 100) : 0;
+                return (
+                  <div key={src.name} className="rounded-xl bg-canvas border border-line p-2.5 text-center">
+                    <p className="text-[11px] text-ink-muted">{sourceLabels[src.name] ?? src.name}</p>
+                    <p className="text-base font-display font-semibold text-ink tabular-nums mt-0.5">
+                      {src.count}
+                    </p>
+                    <p className="text-[10px] text-primary font-medium">{pct}%</p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {/* Restaurant Performance Table */}
+      <DataTable
+        title="Restaurant Performance"
+        subtitle={`Live floor occupancy, ${days}-day orders, revenue, and QR scans`}
+        toolbar={
+          <Link href="/dashboard/restaurants" className="btn-outline px-3 py-1.5 min-h-[34px] text-xs">
+            <span>Manage All</span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
+        }
+        columns={restaurantColumns}
+        rows={restaurantSummary}
+        rowKey={(r) => r.id}
+        emptyTitle="No restaurants found"
+        emptyDescription="Add your first restaurant to begin tracking orders and QR scans."
+      />
+
+      {/* Bottom Row: Top Dishes + Recent Orders / Scans */}
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
+        <DataTable
+          className="lg:col-span-2"
+          title="Top Selling Dishes"
+          subtitle={`Most ordered items over last ${days} days`}
+          toolbar={
+            <Link href="/dashboard/analytics" className="text-xs font-semibold text-primary hover:underline">
+              Full report
+            </Link>
+          }
+          columns={dishColumns}
+          rows={diningCharts.topDishes.slice(0, 6)}
+          rowKey={(d) => d.dishName}
+          emptyTitle="No orders yet"
+          emptyDescription="Top dishes will appear once tables place orders."
+        />
+
+        <DataTable
+          className="lg:col-span-3"
+          title={feedTab === "orders" ? "Recent Orders" : "Recent QR Scans"}
+          subtitle={feedTab === "orders" ? "Latest kitchen & table tickets" : "Latest customer QR scans"}
+          toolbar={
+            <div className="flex items-center gap-2">
+              <div className="ui-tabs">
+                <button
+                  type="button"
+                  onClick={() => setFeedTab("orders")}
+                  className={`ui-tab py-1 ${feedTab === "orders" ? "ui-tab-active" : ""}`}
+                >
+                  Orders
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFeedTab("scans")}
+                  className={`ui-tab py-1 ${feedTab === "scans" ? "ui-tab-active" : ""}`}
+                >
+                  Scans
+                </button>
+              </div>
+              {feedTab === "scans" && (
+                <Link
+                  href="/dashboard/scans"
+                  className="text-xs font-semibold text-primary hover:underline whitespace-nowrap"
+                >
+                  View all
+                </Link>
+              )}
+            </div>
+          }
+          columns={
+            (feedTab === "orders" ? orderColumns : scanColumns) as DataColumn<RecentOrder | RecentScan>[]
+          }
+          rows={(feedTab === "orders" ? recentOrders.slice(0, 8) : recentScans.slice(0, 8)) as (
+            | RecentOrder
+            | RecentScan
+          )[]}
+          rowKey={(row) => row.id}
+          emptyTitle={feedTab === "orders" ? "No recent orders" : "No recent scans"}
+        />
       </div>
     </div>
   );

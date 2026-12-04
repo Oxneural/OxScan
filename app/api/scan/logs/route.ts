@@ -12,10 +12,12 @@ export async function GET(request: NextRequest) {
   const limit = Math.min(100, parseInt(searchParams.get("limit") || "25"));
   const search = searchParams.get("search") || "";
   const device = searchParams.get("device") || "";
+  const restaurantId = searchParams.get("restaurantId") || "";
 
   const where: Record<string, unknown> = {};
 
   if (device) where.deviceType = device;
+  if (restaurantId && restaurantId !== "all") where.restaurantId = restaurantId;
 
   if (search) {
     where.OR = [
