@@ -1,11 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma, serializable } from "@/lib/prisma";
 import { canServe, currentStaff } from "@/lib/staff";
-
 import { guestSession } from "@/lib/dining";
-import { activeTickets } from "@/lib/tickets";
-
+import { sendRestaurantPush } from "@/lib/push";
 
 const error = (message: string, status: number) =>
   NextResponse.json({ error: message }, { status });
@@ -25,6 +23,11 @@ const orderSchema = z.object({
     .max(100),
 });
 const roles = ["reception", "kitchen", "waiter"];
+const sourceNames: Record<string, string> = {
+  guest: "QR menu",
+  reception: "Reception",
+  waiter: "Waiter",
+};
 
 export async function POST(request: NextRequest) {
   const parsed = orderSchema.safeParse(await request.json().catch(() => null));
@@ -40,7 +43,8 @@ export async function POST(request: NextRequest) {
   const ids = lines.map((line) => line.id);
   if (new Set(ids).size !== ids.length)
     return error("Combine duplicate dishes.", 400);
-  const order = await serializable(async (tx) => {
+
+  const result = await serializable(async (tx) => {
     const session = await tx.diningSession.findFirst({
       where: {
         id: sessionId,
@@ -53,7 +57,11 @@ export async function POST(request: NextRequest) {
     const previous = await tx.tableOrder.findUnique({
       where: { restaurantId_requestId: { restaurantId, requestId } },
     });
-    if (previous) return previous.sessionId === sessionId ? previous : null;
+    if (previous) {
+      return previous.sessionId === sessionId
+        ? { order: previous, created: false as const, summary: "" }
+        : null;
+    }
     const dishes = await tx.menuItem.findMany({
       where: {
         id: { in: ids },
@@ -71,7 +79,7 @@ export async function POST(request: NextRequest) {
         quantity: line.quantity,
       };
     });
-    return tx.tableOrder.create({
+    const order = await tx.tableOrder.create({
       data: {
         restaurantId,
         requestId,
@@ -81,20 +89,59 @@ export async function POST(request: NextRequest) {
         lines: { create: snapshots },
       },
     });
+    const totalQty = snapshots.reduce((sum, s) => sum + s.quantity, 0);
+    const preview = snapshots
+      .slice(0, 3)
+      .map((s) => `${s.quantity}× ${s.dishName}`)
+      .join(", ");
+    const suffix = snapshots.length > 3 ? ` +${snapshots.length - 3} more` : "";
+    return {
+      order,
+      created: true as const,
+      summary: `${totalQty} item${totalQty === 1 ? "" : "s"} (${sourceNames[source] ?? source}): ${preview}${suffix}`,
+    };
   }, { retryUnique: true });
-  return order
-    ? NextResponse.json({ id: order.id })
-    : error(
-        "The session or a dish has changed. Refresh the menu before ordering.",
-        409,
-      );
+
+  if (!result) {
+    return error(
+      "The session or a dish has changed. Refresh the menu before ordering.",
+      409,
+    );
+  }
+
+  if (result.created) {
+    after(async () => {
+      await sendRestaurantPush({
+        restaurantId,
+        roles: ["kitchen", "reception", "admin"],
+        title: `New order · Table ${result.order.tableLabel}`,
+        body: result.summary,
+        url: `/service?restaurant=${restaurantId}#kitchen-board`,
+        tag: `order-${result.order.id}`,
+        requireInteraction: true,
+      });
+    });
+  }
+
+  return NextResponse.json({ id: result.order.id });
 }
 
 export async function GET(request: NextRequest) {
   const restaurantId = request.nextUrl.searchParams.get("restaurantId") || "";
   if (!canServe(await currentStaff(), restaurantId, roles))
     return error("Access denied.", 403);
-  const orders = await activeTickets(restaurantId);
+  const orders = await prisma.tableOrder.findMany({
+    where: { restaurantId, status: { not: "Served" } },
+    orderBy: { createdAt: "asc" },
+    select: {
+      id: true,
+      tableLabel: true,
+      source: true,
+      status: true,
+      createdAt: true,
+      lines: true,
+    },
+  });
   return NextResponse.json(orders, {
     headers: { "Cache-Control": "private, no-store" },
   });
@@ -122,7 +169,28 @@ export async function PATCH(request: NextRequest) {
     where: { id, restaurantId, status },
     data: { status: next },
   });
-  return result.count
-    ? NextResponse.json({ status: next })
-    : error("The ticket has changed. Refresh the board.", 409);
+  if (!result.count) {
+    return error("The ticket has changed. Refresh the board.", 409);
+  }
+
+  if (next === "Ready") {
+    after(async () => {
+      const ticket = await prisma.tableOrder.findUnique({
+        where: { id },
+        select: { tableLabel: true },
+      });
+      if (ticket) {
+        await sendRestaurantPush({
+          restaurantId,
+          roles: ["reception", "waiter", "admin"],
+          title: `Order ready · Table ${ticket.tableLabel}`,
+          body: `Ticket #${id.slice(-6).toUpperCase()} is ready to serve.`,
+          url: `/service?restaurant=${restaurantId}#kitchen-board`,
+          tag: `ready-${id}`,
+        });
+      }
+    });
+  }
+
+  return NextResponse.json({ status: next });
 }

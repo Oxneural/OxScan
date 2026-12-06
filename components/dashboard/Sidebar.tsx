@@ -18,6 +18,7 @@ import {
   Camera,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { logoutStaff } from "@/lib/client-logout";
 
 type NavItem = {
   href: string;
@@ -50,7 +51,7 @@ export default function DashboardSidebar() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST" });
+    await logoutStaff();
     router.push("/login");
     router.refresh();
   }
