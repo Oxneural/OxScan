@@ -505,7 +505,10 @@ export default function Board({
                       const totalRupees =
                         t.lines.reduce((sum, l) => sum + l.unitPaise * l.quantity, 0) / 100;
                       const canAdvance =
-                        role === "admin" || role === (i === 2 ? "reception" : "kitchen");
+                        role === "admin" ||
+                        (i === 2
+                          ? role === "reception" || role === "waiter"
+                          : role === "kitchen");
 
                       return (
                         <article

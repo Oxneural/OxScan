@@ -148,9 +148,9 @@ export async function GET(request: NextRequest) {
 }
 
 const transitions = {
-  Received: { next: "Preparing", role: "kitchen" },
-  Preparing: { next: "Ready", role: "kitchen" },
-  Ready: { next: "Served", role: "reception" },
+  Received: { next: "Preparing", roles: ["kitchen"] },
+  Preparing: { next: "Ready", roles: ["kitchen"] },
+  Ready: { next: "Served", roles: ["reception", "waiter"] },
 };
 export async function PATCH(request: NextRequest) {
   const parsed = z
@@ -162,8 +162,8 @@ export async function PATCH(request: NextRequest) {
     .safeParse(await request.json().catch(() => null));
   if (!parsed.success) return error("Invalid ticket update.", 400);
   const { id, restaurantId, status } = parsed.data;
-  const { role, next } = transitions[status];
-  if (!canServe(await currentStaff(), restaurantId, [role]))
+  const { roles: allowedRoles, next } = transitions[status];
+  if (!canServe(await currentStaff(), restaurantId, allowedRoles))
     return error("Access denied.", 403);
   const result = await prisma.tableOrder.updateMany({
     where: { id, restaurantId, status },
