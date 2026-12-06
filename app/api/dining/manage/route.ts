@@ -33,9 +33,9 @@ class Conflict extends Error {}
 export async function POST(req: NextRequest) {
   const id = req.nextUrl.searchParams.get("restaurant") || "";
   const staff = await currentStaff();
-  if (!staff || !canServe(staff, id, ["reception"]))
+  if (!staff || !canServe(staff, id, ["reception", "waiter"]))
     return NextResponse.json(
-      { error: "Reception access required." },
+      { error: "Service access required." },
       { status: 403 },
     );
   const input = schema.safeParse(await req.json().catch(() => null));
@@ -45,6 +45,15 @@ export async function POST(req: NextRequest) {
       { status: 400 },
     );
   const action = input.data;
+  if (
+    action.action !== "open" &&
+    action.action !== "closeEmpty" &&
+    !canServe(staff, id, ["reception"])
+  )
+    return NextResponse.json(
+      { error: "Reception access required." },
+      { status: 403 },
+    );
   try {
     await serializable(async (tx) => {
       const restaurant = await tx.restaurant.findFirst({

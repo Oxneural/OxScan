@@ -59,7 +59,7 @@ export default async function ServicePage({
       : [],
     restaurant && staff.role === "waiter"
       ? prisma.diningTable.findMany({
-          where: { restaurantId: restaurant.id, active: true, sessions: { some: { closedAt: null } } },
+          where: { restaurantId: restaurant.id, active: true },
           orderBy: { label: "asc" },
           select: {
             id: true,
@@ -68,7 +68,11 @@ export default async function ServicePage({
             sessions: {
               where: { closedAt: null },
               take: 1,
-              select: { joinCode: true },
+              select: {
+                id: true,
+                joinCode: true,
+                _count: { select: { orders: true } },
+              },
             },
           },
         })
@@ -218,7 +222,11 @@ export default async function ServicePage({
         )}
 
         {restaurant && staff.role === "waiter" && (
-          <WaiterTables slug={restaurant.slug} tables={waiterTables} />
+          <WaiterTables
+            restaurantId={restaurant.id}
+            slug={restaurant.slug}
+            tables={waiterTables}
+          />
         )}
 
         {restaurant && reception && (

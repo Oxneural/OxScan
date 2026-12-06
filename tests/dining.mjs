@@ -524,7 +524,10 @@ try {
   assert.equal((await waiter.request.patch("/api/orders", {
     data: { id: waiterTicket.id, restaurantId: venue.id, status: "Received" },
   })).status(), 403);
-  assert.equal((await waiter.request.post(manage, { data: { action: "closeEmpty", sessionId: waiterSession.id } })).status(), 403);
+  assert.equal((await waiter.request.post(manage, { data: { action: "closeEmpty", sessionId: waiterSession.id } })).status(), 409);
+  assert.equal((await waiter.request.post(manage, {
+    data: { action: "settle", sessionId: waiterSession.id, taxBps: 0, discountPaise: 0, expectedTotal: 10000, paymentMethod: "Cash" },
+  })).status(), 403);
   assert.equal((await waiter.request.post("/api/orders", {
     data: { ...payload, sessionId: waiterSession.id, source: "reception", requestId: randomUUID() },
   })).status(), 403);
