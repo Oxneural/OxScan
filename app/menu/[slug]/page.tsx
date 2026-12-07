@@ -126,6 +126,13 @@ export default async function MenuPage({
   const recentReceiptPath = recentClosedSession
     ? `/bill/${recentClosedSession.id}?t=${signReceiptToken(recentClosedSession.id)}`
     : null;
+  const needsCode = Boolean(table && active && source === "guest" && !session);
+  const readyCount =
+    session?.orders.filter((o) => o.status === "Ready").length ?? 0;
+  const prepCount =
+    session?.orders.filter((o) => o.status === "Preparing").length ?? 0;
+  const receivedCount =
+    session?.orders.filter((o) => o.status === "Received").length ?? 0;
 
   return (
     <>
@@ -133,19 +140,20 @@ export default async function MenuPage({
       {table && <LiveUpdates />}
       <section className="bg-surface border-b border-line shadow-2xs">
         <div className="max-w-[1200px] mx-auto px-4 py-3.5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
               <strong className="font-display text-lg sm:text-xl font-semibold text-ink">
                 {table ? "Table " + table.label : "Browse menu"}
               </strong>
-              {!table && (
-                <Badge tone="neutral">View only</Badge>
-              )}
-              {table && !active && (
-                <Badge tone="warning">Table closed</Badge>
+              {!table && <Badge tone="neutral">View only</Badge>}
+              {table && !active && <Badge tone="warning">Table closed</Badge>}
+              {needsCode && (
+                <Badge tone="warning" dot>
+                  Code required
+                </Badge>
               )}
               {table && active && session && (
-                <Badge tone="success" dot>
+                <Badge tone={readyCount > 0 ? "primary" : "success"} dot>
                   {source === "guest" ? "Joined" : `${source} order`}
                 </Badge>
               )}
@@ -297,46 +305,99 @@ export default async function MenuPage({
           )}
 
           {session && (
-            <details className="rounded-xl border border-line bg-canvas/80 px-3.5 py-2.5">
-              <summary className="cursor-pointer text-xs sm:text-sm font-semibold text-ink">
-                Table orders ·{" "}
-                {money(bill(session.orders, session.taxBps, session.discountPaise).total)}
+            <details className="rounded-2xl border border-line bg-canvas/80 px-3.5 py-3">
+              <summary className="cursor-pointer list-none flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-ink">
+                <span>
+                  Table orders ·{" "}
+                  {money(bill(session.orders, session.taxBps, session.discountPaise).total)}
+                </span>
+                <span className="flex flex-wrap items-center gap-1.5">
+                  {readyCount > 0 && (
+                    <Badge tone="success" dot>
+                      {readyCount} ready to serve
+                    </Badge>
+                  )}
+                  {prepCount > 0 && (
+                    <Badge tone="warning" dot>
+                      {prepCount} preparing
+                    </Badge>
+                  )}
+                  {receivedCount > 0 && (
+                    <Badge tone="info" dot>
+                      {receivedCount} received
+                    </Badge>
+                  )}
+                  {session.orders.length > 0 && (
+                    <span className="text-[11px] text-primary font-medium underline underline-offset-2">
+                      View status
+                    </span>
+                  )}
+                </span>
               </summary>
-              <div className="mt-2.5 pt-2.5 border-t border-line space-y-2">
+              <div className="mt-3 pt-3 border-t border-line space-y-2.5">
                 {session.orders.length === 0 && (
                   <p className="text-xs text-ink-muted">
-                    Your first order will appear here.
+                    Your first order will appear here with live kitchen progress.
                   </p>
                 )}
-                {session.orders.map((o) => (
-                  <div
-                    key={o.id}
-                    className={`rounded-lg bg-surface border border-line px-3 py-2 text-xs ${
-                      o.status === "Cancelled" ? "opacity-70" : ""
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <strong className="font-semibold text-ink">
-                        #{o.id.slice(-6).toUpperCase()} · {o.status}
-                      </strong>
-                      {o.status === "Received" && (
-                        <GuestCancelOrderButton
-                          orderId={o.id}
-                          restaurantId={restaurant.id}
-                        />
-                      )}
-                    </div>
-                    <p
-                      className={`text-ink-muted mt-1 ${
-                        o.status === "Cancelled" ? "line-through" : ""
+                {session.orders.map((o) => {
+                  const stageIndex = ["Received", "Preparing", "Ready", "Served"].indexOf(
+                    o.status,
+                  );
+                  return (
+                    <div
+                      key={o.id}
+                      className={`rounded-xl bg-surface border border-line px-3.5 py-2.5 text-xs space-y-2 ${
+                        o.status === "Cancelled" ? "opacity-70" : ""
                       }`}
                     >
-                      {o.lines
-                        .map((l) => l.quantity + " × " + l.dishName)
-                        .join(", ")}
-                    </p>
-                  </div>
-                ))}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <strong className="font-semibold text-ink">
+                          #{o.id.slice(-6).toUpperCase()} · {o.status}
+                        </strong>
+                        {o.status === "Received" && (
+                          <GuestCancelOrderButton
+                            orderId={o.id}
+                            restaurantId={restaurant.id}
+                          />
+                        )}
+                      </div>
+
+                      {o.status !== "Cancelled" && stageIndex >= 0 && (
+                        <div className="grid grid-cols-4 gap-1" aria-hidden="true">
+                          {["Received", "Preparing", "Ready", "Served"].map((step, idx) => (
+                            <div key={step} className="space-y-1">
+                              <div
+                                className={`h-1 rounded-full ${
+                                  idx <= stageIndex ? "bg-primary" : "bg-line"
+                                }`}
+                              />
+                              <span
+                                className={`block text-[10px] truncate ${
+                                  idx === stageIndex
+                                    ? "font-semibold text-primary"
+                                    : "text-ink-soft"
+                                }`}
+                              >
+                                {step}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <p
+                        className={`text-ink-muted ${
+                          o.status === "Cancelled" ? "line-through" : ""
+                        }`}
+                      >
+                        {o.lines
+                          .map((l) => l.quantity + " × " + l.dishName)
+                          .join(", ")}
+                      </p>
+                    </div>
+                  );
+                })}
               </div>
             </details>
           )}
@@ -347,6 +408,7 @@ export default async function MenuPage({
         key={session?.id ?? "browse"}
         restaurant={restaurant}
         source={source}
+        needsCode={needsCode}
         seating={session && table ? { id: session.id, label: table.label } : null}
       />
     </>

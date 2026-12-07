@@ -16,6 +16,7 @@ import {
   ArrowLeft,
   Plus,
   Minus,
+  KeyRound,
 } from "lucide-react";
 import Checkout from "@/components/Checkout";
 import Image from "@/components/FoodPhoto";
@@ -84,33 +85,48 @@ function MenuRow({
   item: MenuItem;
   onImageClick: (item: MenuItem) => void;
 }) {
+  const [imgFailed, setImgFailed] = useState(false);
   const displayPrice = `₹${item.price.toLocaleString("en-IN")}`;
+  const hasPhoto = Boolean(
+    item.imageUrl &&
+      !imgFailed &&
+      (/^\/(?!\/)|^https?:\/\//i.test(item.imageUrl)),
+  );
 
   return (
     <div
       onClick={() => onImageClick(item)}
-      className="flex gap-3.5 sm:gap-4 p-3.5 bg-surface rounded-2xl border border-line shadow-2xs hover:border-line-strong hover:shadow-sm transition-all duration-200 group relative overflow-hidden items-center cursor-pointer"
+      className={`flex gap-3.5 sm:gap-4 p-3.5 sm:p-4 rounded-2xl border shadow-2xs hover:shadow-sm transition-all duration-200 group relative overflow-hidden items-center cursor-pointer ${
+        quantity > 0
+          ? "border-primary/60 bg-primary-soft/20"
+          : "bg-surface border-line hover:border-line-strong"
+      }`}
     >
-      <div className="w-[90px] h-[90px] sm:w-[108px] sm:h-[108px] rounded-xl overflow-hidden relative flex-shrink-0 bg-surface-muted border border-line self-center">
-        <Image
-          src={item.imageUrl || "/images/placeholder-food.jpg"}
-          alt={item.name}
-          fill
-          sizes="(max-width: 640px) 90px, 108px"
-          className="object-cover transition-transform duration-500 group-hover:scale-105"
-          loading="lazy"
-        />
-      </div>
+      {hasPhoto && (
+        <div className="w-[90px] h-[90px] sm:w-[108px] sm:h-[108px] rounded-xl overflow-hidden relative flex-shrink-0 bg-surface-muted border border-line self-center">
+          <Image
+            src={item.imageUrl!}
+            alt={item.name}
+            fill
+            sizes="(max-width: 640px) 90px, 108px"
+            className="object-cover transition-transform duration-500 group-hover:scale-105"
+            loading="lazy"
+            onError={() => setImgFailed(true)}
+          />
+        </div>
+      )}
 
-      <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
+      <div className="flex-1 min-w-0 flex flex-col justify-between gap-2.5">
         <div>
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <VegDot isVeg={item.isVeg} />
-            <h3 className="font-semibold text-ink text-[15px] sm:text-base leading-tight group-hover:text-primary transition-colors truncate">
+          <div className="flex items-start gap-2 flex-wrap">
+            <div className="pt-0.5">
+              <VegDot isVeg={item.isVeg} />
+            </div>
+            <h3 className="font-semibold text-ink text-[15px] sm:text-base leading-snug group-hover:text-primary transition-colors flex-1 min-w-[120px] break-words">
               {item.name}
             </h3>
             {item.isFeatured && (
-              <span className="inline-flex items-center gap-0.5 text-[10px] bg-terracotta text-white font-semibold px-2 py-0.5 rounded-full">
+              <span className="inline-flex items-center gap-0.5 text-[10px] bg-terracotta text-white font-semibold px-2 py-0.5 rounded-full flex-shrink-0">
                 <Sparkles className="w-2.5 h-2.5" />
                 <span>Chef&apos;s Pick</span>
               </span>
@@ -220,10 +236,12 @@ export default function MenuClient({
   restaurant,
   source,
   seating,
+  needsCode = false,
 }: {
   restaurant: Restaurant;
   source: "guest" | "reception" | "waiter";
   seating: { id: string; label: string } | null;
+  needsCode?: boolean;
 }) {
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   function change(id: string, delta: number) {
@@ -237,6 +255,7 @@ export default function MenuClient({
   const [vegOnly, setVegOnly] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
+  const [modalImgFailed, setModalImgFailed] = useState(false);
 
   const [showQrModal, setShowQrModal] = useState(false);
   const [currentUrl, setCurrentUrl] = useState("");
@@ -304,6 +323,21 @@ export default function MenuClient({
 
   const vegCount = allItems.filter((i) => i.isVeg).length;
   const nonVegCount = allItems.filter((i) => !i.isVeg).length;
+  const featuredItems = allItems.filter(
+    (item) => item.isFeatured && (!vegOnly || item.isVeg),
+  );
+
+  function openDishDetail(item: MenuItem) {
+    setModalImgFailed(false);
+    setSelectedItem(item);
+  }
+
+  function focusOtpPrompt() {
+    const input = document.getElementById("seating-otp-input");
+    if (!input) return;
+    input.scrollIntoView({ behavior: "smooth", block: "center" });
+    setTimeout(() => (input as HTMLInputElement).focus(), 250);
+  }
 
   return (
     <div className="min-h-screen bg-canvas text-ink pb-28 relative overflow-x-hidden font-sans">
@@ -441,10 +475,49 @@ export default function MenuClient({
               </button>
             </div>
           </div>
+
+          {needsCode && (
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-medium text-amber-950">
+                <KeyRound className="w-3.5 h-3.5 text-amber-700 flex-shrink-0" />
+                <span>Unlock your table with the 4-digit code to add items.</span>
+              </span>
+              <button
+                type="button"
+                onClick={focusOtpPrompt}
+                className="font-semibold text-primary hover:underline flex-shrink-0"
+              >
+                Enter code ↑
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Menu Items */}
         <div className="py-6">
+          {activeCategory === "all" && !search && featuredItems.length > 0 && (
+            <section className="mb-8 space-y-3" aria-label="Chef picks">
+              <div className="flex items-center gap-2 pb-2 border-b border-line">
+                <Sparkles className="w-4 h-4 text-terracotta" />
+                <h2 className="font-display font-semibold text-ink text-lg sm:text-xl">
+                  Chef&apos;s Picks
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {featuredItems.map((item) => (
+                  <MenuRow
+                    key={`featured-${item.id}`}
+                    item={item}
+                    quantity={quantities[item.id] || 0}
+                    onAdd={seating ? () => change(item.id, 1) : undefined}
+                    onRemove={seating ? () => change(item.id, -1) : undefined}
+                    onImageClick={openDishDetail}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+
           {displayCategories.length === 0 ? (
             <div className="card text-center py-20 px-6">
               <UtensilsCrossed className="w-11 h-11 text-ink-soft mx-auto mb-3" />
@@ -497,7 +570,7 @@ export default function MenuClient({
                         quantity={quantities[item.id] || 0}
                         onAdd={seating ? () => change(item.id, 1) : undefined}
                         onRemove={seating ? () => change(item.id, -1) : undefined}
-                        onImageClick={setSelectedItem}
+                        onImageClick={openDishDetail}
                       />
                     ))}
                   </div>
@@ -527,23 +600,41 @@ export default function MenuClient({
               <X className="w-4 h-4" />
             </button>
 
-            <div className="relative aspect-video w-full overflow-hidden bg-surface-muted flex-shrink-0 border-b border-line">
-              <Image
-                src={selectedItem.imageUrl || "/images/placeholder-food.jpg"}
-                alt={selectedItem.name}
-                fill
-                className="object-cover"
-              />
-              <div className="absolute bottom-3 left-3 flex items-center gap-1.5">
+            {selectedItem.imageUrl &&
+            !modalImgFailed &&
+            /^\/(?!\/)|^https?:\/\//i.test(selectedItem.imageUrl) ? (
+              <div className="relative aspect-video w-full overflow-hidden bg-surface-muted flex-shrink-0 border-b border-line">
+                <Image
+                  src={selectedItem.imageUrl}
+                  alt={selectedItem.name}
+                  fill
+                  className="object-cover"
+                  onError={() => setModalImgFailed(true)}
+                />
+                <div className="absolute bottom-3 left-3 flex items-center gap-1.5">
+                  <VegDot isVeg={selectedItem.isVeg} />
+                  {selectedItem.isFeatured && (
+                    <span className="inline-flex items-center gap-1 text-[10px] bg-terracotta text-white font-semibold px-2.5 py-0.5 rounded-full shadow-md">
+                      <Sparkles className="w-2.5 h-2.5" />
+                      <span>Chef&apos;s Pick</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="px-5 sm:px-6 pt-5 pb-3 border-b border-line bg-canvas/70 flex items-center gap-2 pr-14">
                 <VegDot isVeg={selectedItem.isVeg} />
+                <span className="text-xs font-medium text-ink-muted">
+                  {selectedItem.isVeg ? "Vegetarian" : "Non-Vegetarian"}
+                </span>
                 {selectedItem.isFeatured && (
-                  <span className="inline-flex items-center gap-1 text-[10px] bg-terracotta text-white font-semibold px-2.5 py-0.5 rounded-full shadow-md">
+                  <span className="inline-flex items-center gap-1 text-[10px] bg-terracotta text-white font-semibold px-2.5 py-0.5 rounded-full">
                     <Sparkles className="w-2.5 h-2.5" />
                     <span>Chef&apos;s Pick</span>
                   </span>
                 )}
               </div>
-            </div>
+            )}
 
             <div className="p-5 sm:p-6 overflow-y-auto flex-1 bg-surface space-y-4">
               <div className="flex items-start justify-between gap-4">
