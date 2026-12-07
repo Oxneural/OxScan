@@ -3,8 +3,9 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { canServe, currentStaff } from "@/lib/staff";
-import { bill, money } from "@/lib/bill";
-import PrintButton from "@/components/PrintButton";
+import { bill } from "@/lib/bill";
+import { signReceiptToken } from "@/lib/receipt";
+import InvoiceView from "@/components/InvoiceView";
 
 export default async function Page({
   params,
@@ -14,8 +15,23 @@ export default async function Page({
   const s = await prisma.diningSession.findUnique({
     where: { id: (await params).id },
     include: {
-      table: true,
-      orders: { include: { lines: true }, orderBy: { createdAt: "asc" } },
+      table: {
+        include: {
+          restaurant: {
+            select: {
+              address: true,
+              phone: true,
+              logoUrl: true,
+              googleReviewUrl: true,
+            },
+          },
+        },
+      },
+      orders: {
+        where: { status: { not: "Cancelled" } },
+        include: { lines: true },
+        orderBy: { createdAt: "asc" },
+      },
     },
   });
   if (
@@ -24,11 +40,13 @@ export default async function Page({
     !canServe(await currentStaff(), s.table.restaurantId, ["reception"])
   )
     notFound();
+
   const summary = bill(s.orders, s.taxBps, s.discountPaise);
+  const receiptToken = signReceiptToken(s.id);
 
   return (
     <div className="min-h-screen bg-canvas text-ink py-6 px-4">
-      <div className="max-w-2xl mx-auto mb-4 no-print flex items-center justify-between">
+      <div className="max-w-2xl mx-auto mb-4 no-print flex flex-wrap items-center justify-between gap-2">
         <Link
           href={"/service/history/" + s.table.restaurantId}
           className="btn-outline px-3 py-1.5 min-h-[36px] text-xs"
@@ -36,79 +54,32 @@ export default async function Page({
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Back to history</span>
         </Link>
+        <Link
+          href={"/service?restaurant=" + s.table.restaurantId}
+          className="text-xs font-medium text-primary hover:underline"
+        >
+          Go to floor &amp; tables
+        </Link>
       </div>
 
-      <main className="print-sheet card p-6 sm:p-10 shadow-sm">
-        <header className="pb-4 border-b border-line flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-display font-semibold text-ink">
-              {s.invoiceRestaurant}
-            </h1>
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-primary mt-1">
-              Paid invoice
-            </h2>
-          </div>
-          <div className="text-left sm:text-right text-xs text-ink-muted">
-            <p className="font-mono font-semibold text-ink">
-              {s.id.toUpperCase()} · Table {s.invoiceTable}
-            </p>
-            <p className="mt-0.5">{s.closedAt?.toLocaleString("en-IN")}</p>
-          </div>
-        </header>
-
-        <div className="ui-table-wrap my-5">
-          <table className="ui-table">
-            <thead>
-              <tr>
-                <th className="ui-th">Dish</th>
-                <th className="ui-th text-right">Qty</th>
-                <th className="ui-th text-right">Unit</th>
-                <th className="ui-th text-right">Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {s.orders.flatMap((o) =>
-                o.lines.map((l) => (
-                  <tr key={l.id}>
-                    <td className="ui-td font-medium">{l.dishName}</td>
-                    <td className="ui-td text-right tabular-nums">{l.quantity}</td>
-                    <td className="ui-td text-right tabular-nums">
-                      {money(l.unitPaise)}
-                    </td>
-                    <td className="ui-td text-right font-semibold tabular-nums">
-                      {money(l.quantity * l.unitPaise)}
-                    </td>
-                  </tr>
-                )),
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="space-y-1.5 text-sm border-t border-line pt-4">
-          <div className="flex justify-between text-ink-muted">
-            <span>Subtotal</span>
-            <span className="tabular-nums">{money(summary.subtotal)}</span>
-          </div>
-          <div className="flex justify-between text-ink-muted">
-            <span>Discount</span>
-            <span className="tabular-nums">{money(s.discountPaise)}</span>
-          </div>
-          <div className="flex justify-between text-ink-muted">
-            <span>Tax ({s.taxBps / 100}%)</span>
-            <span className="tabular-nums">{money(summary.tax)}</span>
-          </div>
-          <div className="flex justify-between items-baseline pt-3 border-t border-line mt-2">
-            <h3 className="text-base sm:text-lg font-display font-semibold text-ink">
-              Paid by {s.paymentMethod} · {money(s.paidPaise)}
-            </h3>
-          </div>
-        </div>
-
-        <div className="mt-6 no-print">
-          <PrintButton />
-        </div>
-      </main>
+      <InvoiceView
+        invoiceId={s.id}
+        restaurantName={s.invoiceRestaurant || "Restaurant"}
+        address={s.table.restaurant.address}
+        phone={s.table.restaurant.phone}
+        logoUrl={s.table.restaurant.logoUrl}
+        googleReviewUrl={s.table.restaurant.googleReviewUrl}
+        tableLabel={s.invoiceTable || s.table.label}
+        closedAtIso={(s.closedAt ?? new Date()).toISOString()}
+        orders={s.orders}
+        taxBps={s.taxBps}
+        discountPaise={s.discountPaise}
+        subtotalPaise={summary.subtotal}
+        taxPaise={summary.tax}
+        paidPaise={s.paidPaise}
+        paymentMethod={s.paymentMethod || "Cash"}
+        receiptPath={`/bill/${s.id}?t=${receiptToken}`}
+      />
     </div>
   );
 }

@@ -353,6 +353,29 @@ export default function Board({
     }
   }
 
+  async function cancelTicket(t: Ticket) {
+    setBusy(t.id);
+    setError("");
+    try {
+      const res = await fetch("/api/orders", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: t.id,
+          restaurantId: restaurant.id,
+          action: "cancel",
+        }),
+      });
+      if (!res.ok) throw new Error((await res.json()).error);
+      setNewOrdersAlert((prev) => prev.filter((item) => item.id !== t.id));
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not cancel ticket.");
+    } finally {
+      setBusy("");
+    }
+  }
+
   return (
     <section className="card p-4 sm:p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-line">
@@ -546,20 +569,33 @@ export default function Board({
                             ))}
                           </ul>
 
-                          <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                             <p className="font-semibold text-sm text-ink tabular-nums">
                               ₹{totalRupees.toLocaleString("en-IN")}
                             </p>
-                            {canAdvance && (
-                              <button
-                                type="button"
-                                className="btn-primary px-3 py-2 min-h-[40px] text-xs"
-                                disabled={!!busy}
-                                onClick={() => advance(t)}
-                              >
-                                {actions[i]}
-                              </button>
-                            )}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {t.status === "Received" &&
+                                (role === "reception" || role === "waiter" || role === "admin") && (
+                                  <button
+                                    type="button"
+                                    className="btn-outline px-2.5 py-2 min-h-[40px] text-xs text-red-700 border-red-200 hover:bg-red-50"
+                                    disabled={!!busy}
+                                    onClick={() => void cancelTicket(t)}
+                                  >
+                                    Cancel order
+                                  </button>
+                                )}
+                              {canAdvance && (
+                                <button
+                                  type="button"
+                                  className="btn-primary px-3 py-2 min-h-[40px] text-xs"
+                                  disabled={!!busy}
+                                  onClick={() => advance(t)}
+                                >
+                                  {actions[i]}
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </article>
                       );

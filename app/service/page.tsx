@@ -41,7 +41,16 @@ export default async function ServicePage({
       staff.role === "admin"
         ? {}
         : { id: staff.restaurantId ?? "", isActive: true },
-    select: { id: true, name: true, slug: true, taxBps: true, isActive: true },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      taxBps: true,
+      isActive: true,
+      address: true,
+      phone: true,
+      googleReviewUrl: true,
+    },
     orderBy: { name: "asc" },
   });
   const selected = (await searchParams).restaurant;
@@ -68,6 +77,7 @@ export default async function ServicePage({
                 where: { closedAt: null },
                 include: {
                   orders: {
+                    where: { status: { not: "Cancelled" } },
                     select: {
                       id: true,
                       source: true,
@@ -96,7 +106,11 @@ export default async function ServicePage({
                 select: {
                   id: true,
                   joinCode: true,
-                  _count: { select: { orders: true } },
+                  _count: {
+                    select: {
+                      orders: { where: { status: { not: "Cancelled" } } },
+                    },
+                  },
                 },
               },
             },
@@ -128,6 +142,7 @@ export default async function ServicePage({
               order: {
                 restaurantId: restaurant.id,
                 createdAt: { gte: todayStartUtc, lt: todayEndUtc },
+                status: { not: "Cancelled" },
               },
             },
             _sum: { quantity: true },

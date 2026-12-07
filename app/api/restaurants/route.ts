@@ -7,6 +7,8 @@ import { slugify } from "@/lib/utils";
 import { generateQRCode } from "@/lib/qrcode";
 import { getLocalAppUrl } from "@/lib/server-utils";
 
+import { safeHttpUrl } from "@/lib/receipt";
+
 const createSchema = z.object({
   name: z.string().min(2),
   description: z.string().optional(),
@@ -14,6 +16,7 @@ const createSchema = z.object({
   phone: z.string().optional(),
   email: z.string().email().optional().or(z.literal("")),
   logoUrl: z.string().optional(),
+  googleReviewUrl: z.string().optional(),
   restaurantType: z.enum(["family", "chinese"]).default("family"),
 });
 
@@ -61,7 +64,7 @@ export async function POST(request: NextRequest) {
     const qrDataUrl = await generateQRCode(menuUrl);
 
     const categories = data.restaurantType === "chinese" ? CHINESE_CATEGORIES : FAMILY_CATEGORIES;
-    const { email, name, description, address, phone, logoUrl } = data;
+    const { email, name, description, address, phone, logoUrl, googleReviewUrl } = data;
     const rest = { name, description, address, phone, logoUrl };
 
     const restaurant = await prisma.restaurant.create({
@@ -69,6 +72,7 @@ export async function POST(request: NextRequest) {
         ...rest,
         slug,
         email: email || null,
+        googleReviewUrl: safeHttpUrl(googleReviewUrl),
         qrCodes: {
           create: { qrDataUrl, menuUrl, totalScans: 0 },
         },

@@ -158,7 +158,7 @@ summary {cursor:pointer;font-weight:550}
 .print-sheet table {width:100%;margin:1rem 0;border-collapse:collapse}
 .print-sheet td,.print-sheet th {padding:.35rem .2rem;border-bottom:1px solid #dce4d5;text-align:left}
 .print-sheet p {margin:.5rem 0}
-@media print {.no-print {display:none!important} .print-sheet {margin:0 auto} body {background:white}}
+@media print {.no-print {display:none!important} .print-sheet {margin:0 auto!important;border:0!important;box-shadow:none!important;max-width:100%!important} body {background:white!important}}
 .sales-table {width:min(100%,42rem);border-collapse:collapse;font-variant-numeric:tabular-nums}
 .sales-table th,.sales-table td {padding:.75rem .35rem;text-align:left;border-bottom:1px solid #dce4d5}
 .sales-table tfoot {background:#eceae2}

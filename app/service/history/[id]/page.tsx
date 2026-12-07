@@ -66,7 +66,15 @@ export default async function Page({
                     <h3 className="font-semibold text-ink text-base">
                       Table {o.tableLabel} · #{o.id.slice(-6).toUpperCase()}
                     </h3>
-                    <Badge tone={o.status === "Served" ? "success" : "primary"}>
+                    <Badge
+                      tone={
+                        o.status === "Served"
+                          ? "success"
+                          : o.status === "Cancelled"
+                            ? "danger"
+                            : "primary"
+                      }
+                    >
                       {o.status}
                     </Badge>
                     <Badge tone="neutral">{o.source}</Badge>

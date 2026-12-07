@@ -21,10 +21,16 @@ import {
   Pencil,
   ChevronRight,
   ShoppingBag,
+  ArrowRightLeft,
+  Share2,
+  Printer,
+  X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
+import BillShareActions from "@/components/BillShareActions";
 import { bill, money } from "@/lib/bill";
+import { consolidateBillItems, type BillSharePayload } from "@/lib/bill-share";
 
 type OrderLine = {
   dishName?: string;
@@ -57,7 +63,7 @@ type Table = {
 };
 
 type FilterTab = "all" | "billRequested" | "occupied" | "vacant" | "inactive";
-type Command = (data: Record<string, unknown>) => Promise<boolean>;
+type Command = (data: Record<string, unknown>) => Promise<Record<string, unknown> | null>;
 
 function formatIstTime(iso?: string) {
   if (!iso) return "";
@@ -87,17 +93,24 @@ function summarizeSessionItems(orders: TableOrder[]) {
 }
 
 function BillingDrawerForm({
+  restaurant,
   tableLabel,
   session,
   busy,
   send,
   onSettled,
 }: {
+  restaurant: {
+    name: string;
+    address?: string | null;
+    phone?: string | null;
+    googleReviewUrl?: string | null;
+  };
   tableLabel: string;
   session: Session;
   busy: boolean;
   send: Command;
-  onSettled: () => void;
+  onSettled: (settled: BillSharePayload) => void;
 }) {
   const [tax, setTax] = useState(String(session.taxBps / 100));
   const [discount, setDiscount] = useState("0");
@@ -119,7 +132,7 @@ function BillingDrawerForm({
       className="space-y-5"
       onSubmit={async (e) => {
         e.preventDefault();
-        const ok = await send({
+        const res = await send({
           action: "settle",
           sessionId: session.id,
           taxBps,
@@ -127,7 +140,32 @@ function BillingDrawerForm({
           expectedTotal: summary.total,
           paymentMethod: method,
         });
-        if (ok) onSettled();
+        if (res) {
+          const invoiceId =
+            typeof res.invoiceId === "string" ? res.invoiceId : session.id;
+          const receiptToken =
+            typeof res.receiptToken === "string" ? res.receiptToken : "";
+          onSettled({
+            restaurantName: restaurant.name,
+            address: restaurant.address,
+            phone: restaurant.phone,
+            invoiceId,
+            tableLabel,
+            dateLabel: `${formatIstTime(new Date().toISOString())} IST`,
+            items: consolidateBillItems(session.orders),
+            subtotalPaise: summary.subtotal,
+            discountPaise: Math.min(discountPaise, summary.subtotal),
+            taxBps,
+            taxPaise: summary.tax,
+            totalPaise: summary.total,
+            paymentMethod: method,
+            paid: true,
+            receiptUrl: receiptToken
+              ? `/bill/${invoiceId}?t=${receiptToken}`
+              : `/service/invoice/${invoiceId}`,
+            googleReviewUrl: restaurant.googleReviewUrl,
+          });
+        }
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-canvas border border-line px-3.5 py-2.5 text-xs">
@@ -253,7 +291,15 @@ export default function Tables({
   restaurant,
 }: {
   tables: Table[];
-  restaurant: { id: string; name: string; slug: string; taxBps: number };
+  restaurant: {
+    id: string;
+    name: string;
+    slug: string;
+    taxBps: number;
+    address?: string | null;
+    phone?: string | null;
+    googleReviewUrl?: string | null;
+  };
 }) {
   const router = useRouter();
   const [error, setError] = useState("");
@@ -263,9 +309,15 @@ export default function Tables({
   const [setupOpen, setSetupOpen] = useState(false);
   const [billingTableId, setBillingTableId] = useState<string | null>(null);
   const [editingTableId, setEditingTableId] = useState<string | null>(null);
+  const [transferTableId, setTransferTableId] = useState<string | null>(null);
+  const [targetTableId, setTargetTableId] = useState("");
+  const [lastSettled, setLastSettled] = useState<BillSharePayload | null>(null);
+  const [shareSettledOpen, setShareSettledOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  async function send(data: Record<string, unknown>): Promise<boolean> {
+  async function send(
+    data: Record<string, unknown>,
+  ): Promise<Record<string, unknown> | null> {
     setBusy(true);
     setError("");
     try {
@@ -277,15 +329,15 @@ export default function Tables({
           body: JSON.stringify(data),
         },
       );
+      const body = await res.json().catch(() => null);
       if (!res.ok) {
-        const body = await res.json().catch(() => null);
         throw new Error(body?.error || "Unable to save. Please try again.");
       }
       router.refresh();
-      return true;
+      return (body as Record<string, unknown> | null) ?? { ok: true };
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to save.");
-      return false;
+      return null;
     } finally {
       setBusy(false);
     }
@@ -353,6 +405,12 @@ export default function Tables({
   const billingTable = billingTableId ? tables.find((t) => t.id === billingTableId) : undefined;
   const billingSession = billingTable?.sessions[0];
   const editingTable = editingTableId ? tables.find((t) => t.id === editingTableId) : undefined;
+  const transferTable = transferTableId ? tables.find((t) => t.id === transferTableId) : undefined;
+  const transferSession = transferTable?.sessions[0];
+  const vacantTables = useMemo(
+    () => tables.filter((t) => t.active && t.sessions.length === 0),
+    [tables],
+  );
 
   return (
     <section className="card p-4 sm:p-6 space-y-5">
@@ -415,6 +473,51 @@ export default function Tables({
         >
           <AlertCircle className="w-4 h-4 flex-shrink-0" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {/* Last Settled Bill Quick Actions */}
+      {lastSettled && (
+        <div className="rounded-2xl border border-emerald-300 bg-emerald-50/70 p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center flex-shrink-0">
+              <Check className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-semibold text-emerald-950">
+                Table {lastSettled.tableLabel} settled · {money(lastSettled.totalPaise)} ({lastSettled.paymentMethod})
+              </p>
+              <p className="text-xs text-emerald-800">
+                Print receipt or share copy directly to guest WhatsApp.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href={`/service/invoice/${lastSettled.invoiceId}`}
+              className="btn-outline px-3 py-1.5 min-h-[34px] text-xs bg-surface"
+            >
+              <Printer className="w-3.5 h-3.5 text-primary" />
+              <span>Invoice &amp; Print</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => setShareSettledOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 min-h-[34px] text-xs font-semibold shadow-xs transition-colors"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>WhatsApp / PNG Bill</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setLastSettled(null)}
+              aria-label="Dismiss settled bill notice"
+              className="p-1.5 rounded-lg text-emerald-800 hover:bg-emerald-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -761,27 +864,45 @@ export default function Tables({
 
                   {/* Card Footer: QR Card & Edit Table */}
                   <footer className="pt-2.5 border-t border-line/70 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    {t.active ? (
-                      <Link
-                        href={"/service/card/" + t.id}
-                        prefetch={false}
-                        className="inline-flex items-center gap-1.5 text-ink-muted hover:text-primary font-medium transition-colors"
-                      >
-                        <QrCode className="w-3.5 h-3.5" />
-                        <span>Print or download QR</span>
-                      </Link>
-                    ) : (
-                      <span className="text-ink-soft">QR hidden while inactive</span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {t.active && (
+                        <Link
+                          href={"/service/card/" + t.id}
+                          prefetch={false}
+                          className="inline-flex items-center gap-1.5 text-ink-muted hover:text-primary font-medium transition-colors"
+                        >
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>Print or download QR</span>
+                        </Link>
+                      )}
+                      {!t.active && (
+                        <span className="text-ink-soft">QR hidden while inactive</span>
+                      )}
+                    </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setEditingTableId(t.id)}
-                      className="inline-flex items-center gap-1 text-ink-muted hover:text-ink font-medium px-2 py-1 rounded-lg hover:bg-canvas transition-colors"
-                    >
-                      <Pencil className="w-3 h-3" />
-                      <span>Edit table</span>
-                    </button>
+                    <div className="flex items-center gap-1">
+                      {t.active && session && vacantTables.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTransferTableId(t.id);
+                            setTargetTableId(vacantTables[0]?.id ?? "");
+                          }}
+                          className="inline-flex items-center gap-1 text-primary hover:bg-primary-soft/50 font-medium px-2 py-1 rounded-lg transition-colors"
+                        >
+                          <ArrowRightLeft className="w-3 h-3" />
+                          <span>Move table</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setEditingTableId(t.id)}
+                        className="inline-flex items-center gap-1 text-ink-muted hover:text-ink font-medium px-2 py-1 rounded-lg hover:bg-canvas transition-colors"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>Edit table</span>
+                      </button>
+                    </div>
                   </footer>
                 </article>
               );
@@ -805,11 +926,89 @@ export default function Tables({
         {billingTable && billingSession && (
           <BillingDrawerForm
             key={billingSession.id}
+            restaurant={restaurant}
             tableLabel={billingTable.label}
             session={billingSession}
             busy={busy}
             send={send}
-            onSettled={() => setBillingTableId(null)}
+            onSettled={(settled) => {
+              setBillingTableId(null);
+              setLastSettled(settled);
+            }}
+          />
+        )}
+      </Modal>
+
+      {/* Move Table Modal */}
+      <Modal
+        open={Boolean(transferTable && transferSession)}
+        onClose={() => setTransferTableId(null)}
+        title={transferTable ? `Move Table ${transferTable.label}` : "Move table"}
+        subtitle="Transfer this active dining session and open kitchen tickets to a vacant table."
+        maxWidthClass="max-w-md"
+      >
+        {transferTable && transferSession && (
+          <form
+            className="space-y-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!targetTableId) return;
+              const ok = await send({
+                action: "transfer",
+                sessionId: transferSession.id,
+                targetTableId,
+              });
+              if (ok) setTransferTableId(null);
+            }}
+          >
+            <label className="block text-xs font-medium text-ink-muted">
+              Select destination vacant table
+              <select
+                className="input mt-1.5"
+                value={targetTableId}
+                onChange={(e) => setTargetTableId(e.target.value)}
+                required
+              >
+                {vacantTables.map((vt) => (
+                  <option key={vt.id} value={vt.id}>
+                    Table {vt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setTransferTableId(null)}
+                className="btn-secondary flex-1 text-xs sm:text-sm"
+              >
+                Cancel
+              </button>
+              <button disabled={busy} className="btn-primary flex-1 text-xs sm:text-sm">
+                <ArrowRightLeft className="w-4 h-4" />
+                <span>Transfer table</span>
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Share Settled Bill Modal */}
+      <Modal
+        open={Boolean(lastSettled && shareSettledOpen)}
+        onClose={() => setShareSettledOpen(false)}
+        title={lastSettled ? `Share Table ${lastSettled.tableLabel} Bill` : "Share bill"}
+        subtitle={
+          lastSettled
+            ? `${money(lastSettled.totalPaise)} paid via ${lastSettled.paymentMethod}`
+            : undefined
+        }
+        maxWidthClass="max-w-md"
+      >
+        {lastSettled && (
+          <BillShareActions
+            payload={lastSettled}
+            compact
           />
         )}
       </Modal>

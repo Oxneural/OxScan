@@ -130,10 +130,10 @@ export async function GET(request: NextRequest) {
       },
     }),
     prisma.tableOrder.count({
-      where: { ...orderScope, status: { not: "Served" } },
+      where: { ...orderScope, status: { notIn: ["Served", "Cancelled"] } },
     }),
     prisma.tableOrder.findMany({
-      where: { ...orderScope, createdAt: { gte: periodStart } },
+      where: { ...orderScope, createdAt: { gte: periodStart }, status: { not: "Cancelled" } },
       select: {
         restaurantId: true,
         source: true,

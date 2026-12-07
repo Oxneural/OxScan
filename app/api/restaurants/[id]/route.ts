@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { canServe,currentStaff,getAdminSession } from "@/lib/staff";
 import { z } from "zod";
+import { safeHttpUrl } from "@/lib/receipt";
 
 const updateSchema = z.object({
   name: z.string().min(2).optional(),
@@ -11,6 +12,7 @@ const updateSchema = z.object({
   phone: z.string().optional(),
   email: z.string().email().optional().or(z.literal("")),
   logoUrl: z.string().optional(),
+  googleReviewUrl: z.string().optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -49,7 +51,14 @@ export async function PUT(
   const { id } = await params;
   try {
     const body = await request.json();
-    const data = updateSchema.parse(body);
+    const parsed = updateSchema.parse(body);
+    const data = {
+      ...parsed,
+      ...(parsed.email !== undefined ? { email: parsed.email || null } : {}),
+      ...(parsed.googleReviewUrl !== undefined
+        ? { googleReviewUrl: safeHttpUrl(parsed.googleReviewUrl) }
+        : {}),
+    };
 
     const restaurant = await prisma.restaurant.update({
       where: { id },

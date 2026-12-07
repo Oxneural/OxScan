@@ -33,6 +33,7 @@ type Restaurant = {
   address: string | null;
   phone: string | null;
   email: string | null;
+  googleReviewUrl?: string | null;
   isActive: boolean;
   logoUrl: string | null;
   _count: {
@@ -51,6 +52,7 @@ type FormData = {
   phone: string;
   email: string;
   logoUrl: string;
+  googleReviewUrl: string;
   restaurantType: "family" | "chinese";
 };
 
@@ -61,6 +63,7 @@ const defaultForm: FormData = {
   phone: "",
   email: "",
   logoUrl: "",
+  googleReviewUrl: "",
   restaurantType: "family",
 };
 
@@ -255,6 +258,11 @@ function RestaurantForm({
           { key: "phone", label: "Phone", placeholder: "+91 98765 43210" },
           { key: "email", label: "Email", placeholder: "hello@restaurant.com" },
           { key: "logoUrl", label: "Logo URL", placeholder: "https://..." },
+          {
+            key: "googleReviewUrl",
+            label: "Google Review Link (Optional)",
+            placeholder: "https://g.page/r/.../review",
+          },
         ].map(({ key, label, placeholder }) => (
           <div key={key}>
             <label className="block text-xs font-medium text-ink-muted mb-1.5">
@@ -660,6 +668,7 @@ export default function RestaurantsPage() {
                   phone: editTarget.phone ?? "",
                   email: editTarget.email ?? "",
                   logoUrl: editTarget.logoUrl ?? "",
+                  googleReviewUrl: editTarget.googleReviewUrl ?? "",
                 }
               : undefined
           }

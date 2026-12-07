@@ -91,6 +91,7 @@ export default async function Sales({
       where: {
         restaurantId: id,
         createdAt: { gte: rangeStart, lt: rangeEnd },
+        status: { not: "Cancelled" },
       },
       select: {
         source: true,
@@ -108,6 +109,7 @@ export default async function Sales({
         taxBps: true,
         discountPaise: true,
         orders: {
+          where: { status: { not: "Cancelled" } },
           select: {
             lines: { select: { unitPaise: true, quantity: true } },
           },

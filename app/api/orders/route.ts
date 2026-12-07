@@ -131,7 +131,7 @@ export async function GET(request: NextRequest) {
   if (!canServe(await currentStaff(), restaurantId, roles))
     return error("Access denied.", 403);
   const orders = await prisma.tableOrder.findMany({
-    where: { restaurantId, status: { not: "Served" } },
+    where: { restaurantId, status: { notIn: ["Served", "Cancelled"] } },
     orderBy: { createdAt: "asc" },
     select: {
       id: true,
@@ -152,15 +152,84 @@ const transitions = {
   Preparing: { next: "Ready", roles: ["kitchen"] },
   Ready: { next: "Served", roles: ["reception", "waiter"] },
 };
+const patchSchema = z.union([
+  z.object({
+    id: z.string().min(1),
+    restaurantId: z.string().min(1),
+    status: z.enum(["Received", "Preparing", "Ready"]),
+  }),
+  z.object({
+    id: z.string().min(1),
+    restaurantId: z.string().min(1),
+    action: z.literal("cancel"),
+  }),
+]);
+
 export async function PATCH(request: NextRequest) {
-  const parsed = z
-    .object({
-      id: z.string(),
-      restaurantId: z.string(),
-      status: z.enum(["Received", "Preparing", "Ready"]),
-    })
-    .safeParse(await request.json().catch(() => null));
+  const parsed = patchSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return error("Invalid ticket update.", 400);
+
+  if (!("status" in parsed.data)) {
+    const { id, restaurantId } = parsed.data;
+    const [staff, guestSid] = await Promise.all([currentStaff(), guestSession()]);
+    const isStaff = canServe(staff, restaurantId, ["reception", "waiter"]);
+    if (!isStaff && !guestSid) return error("Access denied.", 403);
+
+    const outcome = await serializable(async (tx) => {
+      const order = await tx.tableOrder.findFirst({
+        where: { id, restaurantId },
+        select: {
+          id: true,
+          status: true,
+          sessionId: true,
+          tableLabel: true,
+          session: { select: { closedAt: true } },
+        },
+      });
+      if (!order) return { type: "not_found" } as const;
+      if (!isStaff && order.sessionId !== guestSid) {
+        return { type: "forbidden" } as const;
+      }
+      if (order.session?.closedAt) {
+        return { type: "closed" } as const;
+      }
+      if (order.status !== "Received") {
+        return { type: "started" } as const;
+      }
+      const updated = await tx.tableOrder.updateMany({
+        where: { id, restaurantId, status: "Received" },
+        data: { status: "Cancelled" },
+      });
+      if (!updated.count) return { type: "started" } as const;
+      return { type: "cancelled", tableLabel: order.tableLabel } as const;
+    });
+
+    if (outcome.type === "forbidden") return error("Access denied.", 403);
+    if (outcome.type === "not_found") return error("Order not found.", 404);
+    if (outcome.type === "closed") {
+      return error("This table session has already closed.", 409);
+    }
+    if (outcome.type === "started") {
+      return error(
+        "Order cannot be cancelled because kitchen preparation has already started.",
+        409,
+      );
+    }
+
+    after(async () => {
+      await sendRestaurantPush({
+        restaurantId,
+        roles: ["kitchen", "reception"],
+        title: `Order cancelled · Table ${outcome.tableLabel}`,
+        body: `Ticket #${id.slice(-6).toUpperCase()} was cancelled before preparation started.`,
+        url: `/service?restaurant=${restaurantId}#kitchen-board`,
+        tag: `cancel-${id}`,
+      });
+    });
+
+    return NextResponse.json({ status: "Cancelled" });
+  }
+
   const { id, restaurantId, status } = parsed.data;
   const { roles: allowedRoles, next } = transitions[status];
   if (!canServe(await currentStaff(), restaurantId, allowedRoles))

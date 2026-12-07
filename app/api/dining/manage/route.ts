@@ -7,6 +7,7 @@ import { bill } from "@/lib/bill";
 import { allocateSeatingCode } from "@/lib/seating-code";
 
 import { currentStaff, canServe } from "@/lib/staff";
+import { signReceiptToken } from "@/lib/receipt";
 
 const label = z.string().trim().min(1).max(32);
 const schema = z.discriminatedUnion("action", [
@@ -20,6 +21,11 @@ const schema = z.discriminatedUnion("action", [
     taxBps: z.number().int().min(0).max(10000),
   }),
   z.object({ action: z.literal("closeEmpty"), sessionId: z.string() }),
+  z.object({
+    action: z.literal("transfer"),
+    sessionId: z.string(),
+    targetTableId: z.string(),
+  }),
   z.object({
     action: z.literal("settle"),
     sessionId: z.string(),
@@ -55,7 +61,7 @@ export async function POST(req: NextRequest) {
       { status: 403 },
     );
   try {
-    await serializable(async (tx) => {
+    const settled = await serializable(async (tx) => {
       const restaurant = await tx.restaurant.findFirst({
         where: { id, isActive: true },
       });
@@ -65,7 +71,7 @@ export async function POST(req: NextRequest) {
           where: { id },
           data: { taxBps: action.taxBps },
         });
-        return;
+        return null;
       }
       if (action.action === "create") {
         await tx.diningTable.create({
@@ -75,7 +81,7 @@ export async function POST(req: NextRequest) {
             token: randomBytes(24).toString("hex"),
           },
         });
-        return;
+        return null;
       }
       if ("tableId" in action) {
         const table = await tx.diningTable.findFirst({
@@ -111,7 +117,7 @@ export async function POST(req: NextRequest) {
                 : { active: action.action === "activate" },
           });
         }
-        return;
+        return null;
       }
       const session = await tx.diningSession.findFirst({
         where: { id: action.sessionId, table: { restaurantId: id } },
@@ -119,22 +125,47 @@ export async function POST(req: NextRequest) {
       });
       if (!session || session.closedAt)
         throw new Conflict("This session is already closed or unavailable.");
+
+      if (action.action === "transfer") {
+        const target = await tx.diningTable.findFirst({
+          where: { id: action.targetTableId, restaurantId: id, active: true },
+        });
+        if (!target) throw new Conflict("Target table is inactive or unavailable.");
+        if (target.id === session.tableId)
+          throw new Conflict("Table is already assigned to this session.");
+        const occupied = await tx.diningSession.findUnique({
+          where: { openTableId: target.id },
+        });
+        if (occupied) throw new Conflict("Target table is already occupied.");
+        await tx.diningSession.update({
+          where: { id: session.id },
+          data: { tableId: target.id, openTableId: target.id },
+        });
+        await tx.tableOrder.updateMany({
+          where: { sessionId: session.id },
+          data: { tableLabel: target.label },
+        });
+        return null;
+      }
+
+      const activeOrders = session.orders.filter((o) => o.status !== "Cancelled");
       const close = { closedAt: new Date(), openTableId: null, joinCode: null };
       if (action.action === "closeEmpty") {
-        if (session.orders.length)
+        if (activeOrders.length)
           throw new Conflict("Record payment to close an occupied table.");
         await tx.diningSession.update({
           where: { id: session.id },
           data: close,
         });
+        return null;
       } else {
         const summary = bill(
-          session.orders,
+          activeOrders,
           action.taxBps,
           action.discountPaise,
         );
         if (
-          !session.orders.length ||
+          !activeOrders.length ||
           summary.total !== action.expectedTotal ||
           action.discountPaise > summary.subtotal
         )
@@ -154,10 +185,17 @@ export async function POST(req: NextRequest) {
             paidBy: staff.id,
           },
         });
+        return {
+          invoiceId: session.id,
+          receiptToken: signReceiptToken(session.id),
+          paidPaise: summary.total,
+          paymentMethod: action.paymentMethod,
+          invoiceTable: session.table.label,
+        };
       }
     }, { retryUnique: action.action === "open" });
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json(settled ? { ok: true, ...settled } : { ok: true });
   } catch (e) {
     if (
       e instanceof Conflict ||

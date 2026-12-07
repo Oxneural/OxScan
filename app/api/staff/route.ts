@@ -30,14 +30,44 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function PATCH(request: NextRequest) {
-  if (!await getAdminSession()) return NextResponse.json({ error: "Administrator access required." }, { status: 403 });
-  const data = z.object({
+const patchSchema = z.union([
+  z.object({
     restaurantId: z.string().min(1),
     staffId: z.string().min(1),
     isActive: z.boolean(),
-  }).safeParse(await request.json().catch(() => null));
-  if (!data.success) return NextResponse.json({ error: "Check the staff account details." }, { status: 400 });
+  }),
+  z.object({
+    action: z.literal("resetPassword"),
+    restaurantId: z.string().min(1),
+    staffId: z.string().min(1),
+    password: z
+      .string()
+      .min(10)
+      .refine((password) => Buffer.byteLength(password) <= 72),
+  }),
+]);
+
+export async function PATCH(request: NextRequest) {
+  if (!await getAdminSession()) return NextResponse.json({ error: "Administrator access required." }, { status: 403 });
+  const data = patchSchema.safeParse(await request.json().catch(() => null));
+  if (!data.success) {
+    return NextResponse.json(
+      { error: "Check the staff account details and use a password of at least 10 characters and no more than 72 bytes." },
+      { status: 400 },
+    );
+  }
+
+  if (!("isActive" in data.data)) {
+    const { restaurantId, staffId, password } = data.data;
+    const hashedPassword = await bcrypt.hash(password, 12);
+    const result = await prisma.user.updateMany({
+      where: { id: staffId, restaurantId, role: { in: [...staffRoles] } },
+      data: { password: hashedPassword, sessionVersion: { increment: 1 } },
+    });
+    return result.count
+      ? NextResponse.json({ reset: true })
+      : NextResponse.json({ error: "Staff account not found for this restaurant." }, { status: 404 });
+  }
 
   const { restaurantId, staffId, isActive } = data.data;
   const result = await prisma.user.updateMany({

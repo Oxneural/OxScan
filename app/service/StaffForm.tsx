@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Users, UserPlus, Shield } from "lucide-react";
+import { Users, UserPlus, Shield, KeyRound, Copy, Check, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
+import { Modal } from "@/components/ui/Modal";
 
 type StaffAccount = {
   id: string;
@@ -31,8 +32,24 @@ export default function StaffForm({
   const router = useRouter();
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [resetTarget, setResetTarget] = useState<StaffAccount | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [copiedPwd, setCopiedPwd] = useState(false);
 
-  async function update(method: "POST" | "PATCH", details: object) {
+  function generateStrongPassword() {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$";
+    const bytes = new Uint8Array(12);
+    crypto.getRandomValues(bytes);
+    const pwd = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+    setNewPassword(pwd);
+    setCopiedPwd(false);
+  }
+
+  async function update(
+    method: "POST" | "PATCH",
+    details: object,
+    successText?: string,
+  ) {
     setBusy(true);
     setMessage("");
     try {
@@ -43,7 +60,8 @@ export default function StaffForm({
       });
       if (!response.ok) throw new Error((await response.json()).error);
       setMessage(
-        method === "POST" ? "Staff account created." : "Staff access updated.",
+        successText ??
+          (method === "POST" ? "Staff account created." : "Staff access updated."),
       );
       router.refresh();
       return true;
@@ -101,20 +119,36 @@ export default function StaffForm({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  className="btn-outline px-3 py-2 min-h-[44px] text-xs"
-                  disabled={busy}
-                  aria-label={(account.isActive ? "Deactivate " : "Reactivate ") + account.name}
-                  onClick={() =>
-                    void update("PATCH", {
-                      staffId: account.id,
-                      isActive: !account.isActive,
-                    })
-                  }
-                >
-                  {account.isActive ? "Deactivate" : "Reactivate"}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className="btn-secondary px-3 py-2 min-h-[44px] text-xs"
+                    disabled={busy}
+                    aria-label={"Reset password for " + account.name}
+                    onClick={() => {
+                      setResetTarget(account);
+                      setNewPassword("");
+                      setCopiedPwd(false);
+                    }}
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-primary" />
+                    <span>Reset password</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-outline px-3 py-2 min-h-[44px] text-xs"
+                    disabled={busy}
+                    aria-label={(account.isActive ? "Deactivate " : "Reactivate ") + account.name}
+                    onClick={() =>
+                      void update("PATCH", {
+                        staffId: account.id,
+                        isActive: !account.isActive,
+                      })
+                    }
+                  >
+                    {account.isActive ? "Deactivate" : "Reactivate"}
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -182,6 +216,106 @@ export default function StaffForm({
           </p>
         )}
       </section>
+
+      <Modal
+        open={Boolean(resetTarget)}
+        onClose={() => setResetTarget(null)}
+        title={resetTarget ? `Reset password · ${resetTarget.name}` : "Reset password"}
+        subtitle={
+          resetTarget
+            ? `${resetTarget.email} (${roleLabels[resetTarget.role] ?? resetTarget.role})`
+            : undefined
+        }
+        maxWidthClass="max-w-md"
+      >
+        {resetTarget && (
+          <form
+            className="space-y-4"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const ok = await update(
+                "PATCH",
+                {
+                  action: "resetPassword",
+                  staffId: resetTarget.id,
+                  password: newPassword,
+                },
+                `Password updated for ${resetTarget.name}. Active sessions revoked.`,
+              );
+              if (ok) {
+                setResetTarget(null);
+                setNewPassword("");
+              }
+            }}
+          >
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="reset-staff-password"
+                  className="text-xs font-medium text-ink-muted"
+                >
+                  New password (min 10 characters)
+                </label>
+                <button
+                  type="button"
+                  onClick={generateStrongPassword}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>Generate</span>
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  id="reset-staff-password"
+                  type="text"
+                  minLength={10}
+                  maxLength={72}
+                  required
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Enter at least 10 characters"
+                  className="input font-mono text-xs sm:text-sm"
+                />
+                {newPassword && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!navigator.clipboard) return;
+                      void navigator.clipboard.writeText(newPassword).then(() => {
+                        setCopiedPwd(true);
+                        setTimeout(() => setCopiedPwd(false), 1500);
+                      });
+                    }}
+                    aria-label="Copy generated password"
+                    className="btn-outline px-3 py-2 min-h-[40px]"
+                  >
+                    {copiedPwd ? (
+                      <Check className="w-4 h-4 text-emerald-600" />
+                    ) : (
+                      <Copy className="w-4 h-4" />
+                    )}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setResetTarget(null)}
+                className="btn-secondary flex-1 text-xs sm:text-sm"
+              >
+                Cancel
+              </button>
+              <button disabled={busy} className="btn-primary flex-1 text-xs sm:text-sm">
+                <KeyRound className="w-4 h-4" />
+                <span>Save password</span>
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </details>
   );
 }
