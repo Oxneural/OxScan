@@ -130,7 +130,11 @@ export async function GET(request: NextRequest) {
       },
     }),
     prisma.tableOrder.count({
-      where: { ...orderScope, status: { notIn: ["Served", "Cancelled"] } },
+      where: {
+        ...orderScope,
+        status: { notIn: ["Served", "Cancelled"] },
+        OR: [{ sessionId: null }, { session: { closedAt: null } }],
+      },
     }),
     prisma.tableOrder.findMany({
       where: { ...orderScope, createdAt: { gte: periodStart }, status: { not: "Cancelled" } },

@@ -185,6 +185,13 @@ export async function POST(req: NextRequest) {
             paidBy: staff.id,
           },
         });
+        await tx.tableOrder.updateMany({
+          where: {
+            sessionId: session.id,
+            status: { in: ["Received", "Preparing", "Ready"] },
+          },
+          data: { status: "Served" },
+        });
         return {
           invoiceId: session.id,
           receiptToken: signReceiptToken(session.id),

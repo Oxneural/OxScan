@@ -274,6 +274,9 @@ try {
   await reception
     .getByRole("button", { name: "Record payment and close" })
     .click();
+  await reception
+    .getByRole("button", { name: "Okay, confirm" })
+    .click();
   await expect(reception.getByRole("button", { name: "Open session" })).toBeVisible();
   await guest.bringToFront();
   await expect(

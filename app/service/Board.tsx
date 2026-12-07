@@ -177,15 +177,24 @@ export default function Board({
       }
 
       if (newlyReceived.length > 0) {
+        const nextIds = new Set(nextTickets.map((t) => t.id));
         setNewOrdersAlert((prev) => {
-          const existingIds = new Set(prev.map((p) => p.id));
-          return [...newlyReceived.filter((t) => !existingIds.has(t.id)), ...prev].slice(0, 5);
+          const retained = prev.filter((p) => nextIds.has(p.id));
+          const existingIds = new Set(retained.map((p) => p.id));
+          return [...newlyReceived.filter((t) => !existingIds.has(t.id)), ...retained].slice(0, 5);
         });
         if (soundEnabledRef.current) {
           void playKitchenBell("order");
         }
-      } else if (newlyReady && (role === "reception" || role === "waiter") && soundEnabledRef.current) {
-        void playKitchenBell("ready");
+      } else {
+        const nextIds = new Set(nextTickets.map((t) => t.id));
+        setNewOrdersAlert((prev) => {
+          const retained = prev.filter((p) => nextIds.has(p.id));
+          return retained.length === prev.length ? prev : retained;
+        });
+        if (newlyReady && (role === "reception" || role === "waiter") && soundEnabledRef.current) {
+          void playKitchenBell("ready");
+        }
       }
     }
 

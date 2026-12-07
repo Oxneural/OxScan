@@ -115,6 +115,7 @@ function BillingDrawerForm({
   const [tax, setTax] = useState(String(session.taxBps / 100));
   const [discount, setDiscount] = useState("0");
   const [method, setMethod] = useState("Cash");
+  const [confirming, setConfirming] = useState(false);
   const parsedTax = Number(tax);
   const parsedDiscount = Number(discount);
   const taxBps = Number.isFinite(parsedTax) ? Math.max(0, Math.round(parsedTax * 100)) : 0;
@@ -127,45 +128,53 @@ function BillingDrawerForm({
     [session.orders],
   );
 
+  async function submitSettle() {
+    const res = await send({
+      action: "settle",
+      sessionId: session.id,
+      taxBps,
+      discountPaise,
+      expectedTotal: summary.total,
+      paymentMethod: method,
+    });
+    if (res) {
+      const invoiceId =
+        typeof res.invoiceId === "string" ? res.invoiceId : session.id;
+      const receiptToken =
+        typeof res.receiptToken === "string" ? res.receiptToken : "";
+      onSettled({
+        restaurantName: restaurant.name,
+        address: restaurant.address,
+        phone: restaurant.phone,
+        invoiceId,
+        tableLabel,
+        dateLabel: `${formatIstTime(new Date().toISOString())} IST`,
+        items: consolidateBillItems(session.orders),
+        subtotalPaise: summary.subtotal,
+        discountPaise: Math.min(discountPaise, summary.subtotal),
+        taxBps,
+        taxPaise: summary.tax,
+        totalPaise: summary.total,
+        paymentMethod: method,
+        paid: true,
+        receiptUrl: receiptToken
+          ? `/bill/${invoiceId}?t=${receiptToken}`
+          : `/service/invoice/${invoiceId}`,
+        googleReviewUrl: restaurant.googleReviewUrl,
+      });
+    }
+  }
+
   return (
     <form
       className="space-y-5"
-      onSubmit={async (e) => {
+      onSubmit={(e) => {
         e.preventDefault();
-        const res = await send({
-          action: "settle",
-          sessionId: session.id,
-          taxBps,
-          discountPaise,
-          expectedTotal: summary.total,
-          paymentMethod: method,
-        });
-        if (res) {
-          const invoiceId =
-            typeof res.invoiceId === "string" ? res.invoiceId : session.id;
-          const receiptToken =
-            typeof res.receiptToken === "string" ? res.receiptToken : "";
-          onSettled({
-            restaurantName: restaurant.name,
-            address: restaurant.address,
-            phone: restaurant.phone,
-            invoiceId,
-            tableLabel,
-            dateLabel: `${formatIstTime(new Date().toISOString())} IST`,
-            items: consolidateBillItems(session.orders),
-            subtotalPaise: summary.subtotal,
-            discountPaise: Math.min(discountPaise, summary.subtotal),
-            taxBps,
-            taxPaise: summary.tax,
-            totalPaise: summary.total,
-            paymentMethod: method,
-            paid: true,
-            receiptUrl: receiptToken
-              ? `/bill/${invoiceId}?t=${receiptToken}`
-              : `/service/invoice/${invoiceId}`,
-            googleReviewUrl: restaurant.googleReviewUrl,
-          });
+        if (!confirming) {
+          setConfirming(true);
+          return;
         }
+        void submitSettle();
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-canvas border border-line px-3.5 py-2.5 text-xs">
@@ -244,7 +253,10 @@ function BillingDrawerForm({
               step=".01"
               required
               value={discount}
-              onChange={(e) => setDiscount(e.target.value)}
+              onChange={(e) => {
+                setDiscount(e.target.value);
+                setConfirming(false);
+              }}
             />
           </label>
           <label className="block text-xs font-medium text-ink-muted">
@@ -257,7 +269,10 @@ function BillingDrawerForm({
               step=".01"
               required
               value={tax}
-              onChange={(e) => setTax(e.target.value)}
+              onChange={(e) => {
+                setTax(e.target.value);
+                setConfirming(false);
+              }}
             />
           </label>
         </div>
@@ -267,7 +282,10 @@ function BillingDrawerForm({
           <select
             className="input mt-1 py-2"
             value={method}
-            onChange={(e) => setMethod(e.target.value)}
+            onChange={(e) => {
+              setMethod(e.target.value);
+              setConfirming(false);
+            }}
           >
             {["Cash", "UPI", "Card"].map((m) => (
               <option key={m} value={m}>
@@ -277,10 +295,45 @@ function BillingDrawerForm({
           </select>
         </label>
 
-        <button className="btn-primary w-full text-sm">
-          <Receipt className="w-4 h-4" />
-          <span>Record payment and close</span>
-        </button>
+        {confirming ? (
+          <div
+            role="alertdialog"
+            aria-label="Confirm payment collection"
+            className="rounded-2xl border border-amber-300 bg-amber-50/80 p-4 space-y-3"
+          >
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-amber-950">
+                Have you collected payment of {money(summary.total)} via {method}?
+              </p>
+              <p className="text-xs text-amber-900">
+                Confirming closes Table {tableLabel} and clears its open orders from the kitchen board.
+              </p>
+            </div>
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirming(false)}
+                className="btn-secondary flex-1 text-xs sm:text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="btn-primary flex-1 text-xs sm:text-sm"
+              >
+                <Check className="w-4 h-4" />
+                <span>{busy ? "Closing…" : "Okay, confirm"}</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button type="submit" className="btn-primary w-full text-sm">
+            <Receipt className="w-4 h-4" />
+            <span>Record payment and close</span>
+          </button>
+        )}
       </fieldset>
     </form>
   );

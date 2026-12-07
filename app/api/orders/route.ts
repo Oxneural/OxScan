@@ -131,7 +131,11 @@ export async function GET(request: NextRequest) {
   if (!canServe(await currentStaff(), restaurantId, roles))
     return error("Access denied.", 403);
   const orders = await prisma.tableOrder.findMany({
-    where: { restaurantId, status: { notIn: ["Served", "Cancelled"] } },
+    where: {
+      restaurantId,
+      status: { notIn: ["Served", "Cancelled"] },
+      OR: [{ sessionId: null }, { session: { closedAt: null } }],
+    },
     orderBy: { createdAt: "asc" },
     select: {
       id: true,
