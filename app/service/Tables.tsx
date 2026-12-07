@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   UtensilsCrossed,
   BarChart3,
@@ -13,17 +13,41 @@ import {
   AlertCircle,
   Play,
   XCircle,
+  Search,
+  Copy,
+  Check,
+  BellRing,
+  Clock,
+  Pencil,
+  ChevronRight,
+  ShoppingBag,
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
+import { Modal } from "@/components/ui/Modal";
 import { bill, money } from "@/lib/bill";
+
+type OrderLine = {
+  dishName?: string;
+  quantity: number;
+  unitPaise: number;
+};
+
+type TableOrder = {
+  id?: string;
+  source?: string;
+  createdAt?: string;
+  lines: OrderLine[];
+};
 
 type Session = {
   id: string;
   joinCode: string | null;
   taxBps: number;
   billRequested: boolean;
-  orders: { lines: { quantity: number; unitPaise: number }[] }[];
+  openedAt?: string;
+  orders: TableOrder[];
 };
+
 type Table = {
   id: string;
   label: string;
@@ -31,49 +55,147 @@ type Table = {
   active: boolean;
   sessions: Session[];
 };
-type Command = (data: Record<string, unknown>) => Promise<void>;
 
-function Billing({ session, send }: { session: Session; send: Command }) {
+type FilterTab = "all" | "billRequested" | "occupied" | "vacant" | "inactive";
+type Command = (data: Record<string, unknown>) => Promise<boolean>;
+
+function formatIstTime(iso?: string) {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat("en-IN", {
+    timeStyle: "short",
+    timeZone: "Asia/Kolkata",
+  }).format(new Date(iso));
+}
+
+function summarizeSessionItems(orders: TableOrder[]) {
+  const byDish = new Map<string, { dishName: string; quantity: number; totalPaise: number }>();
+  let totalItems = 0;
+  for (const order of orders) {
+    for (const line of order.lines) {
+      totalItems += line.quantity;
+      const key = line.dishName || "Menu item";
+      const prev = byDish.get(key) ?? { dishName: key, quantity: 0, totalPaise: 0 };
+      prev.quantity += line.quantity;
+      prev.totalPaise += line.unitPaise * line.quantity;
+      byDish.set(key, prev);
+    }
+  }
+  return {
+    totalItems,
+    items: Array.from(byDish.values()),
+  };
+}
+
+function BillingDrawerForm({
+  tableLabel,
+  session,
+  busy,
+  send,
+  onSettled,
+}: {
+  tableLabel: string;
+  session: Session;
+  busy: boolean;
+  send: Command;
+  onSettled: () => void;
+}) {
   const [tax, setTax] = useState(String(session.taxBps / 100));
   const [discount, setDiscount] = useState("0");
   const [method, setMethod] = useState("Cash");
-  const taxBps = Math.round(Number(tax) * 100),
-    discountPaise = Math.round(Number(discount) * 100);
+  const parsedTax = Number(tax);
+  const parsedDiscount = Number(discount);
+  const taxBps = Number.isFinite(parsedTax) ? Math.max(0, Math.round(parsedTax * 100)) : 0;
+  const discountPaise = Number.isFinite(parsedDiscount)
+    ? Math.max(0, Math.round(parsedDiscount * 100))
+    : 0;
   const summary = bill(session.orders, taxBps, discountPaise);
+  const { items, totalItems } = useMemo(
+    () => summarizeSessionItems(session.orders),
+    [session.orders],
+  );
 
   return (
-    <details className="mt-3 rounded-xl border border-line bg-canvas/80 p-3">
-      <summary className="cursor-pointer text-xs sm:text-sm font-semibold text-ink flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5">
-          <Receipt className="w-3.5 h-3.5 text-primary" />
+    <form
+      className="space-y-5"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const ok = await send({
+          action: "settle",
+          sessionId: session.id,
+          taxBps,
+          discountPaise,
+          expectedTotal: summary.total,
+          paymentMethod: method,
+        });
+        if (ok) onSettled();
+      }}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-canvas border border-line px-3.5 py-2.5 text-xs">
+        <div className="flex items-center gap-2 text-ink-muted">
+          <ShoppingBag className="w-3.5 h-3.5 text-primary" />
           <span>
-            Bill · {money(summary.total)}
-            {session.billRequested ? " · Requested" : ""}
-          </span>
-        </span>
-      </summary>
-      <form
-        className="mt-3 pt-3 border-t border-line space-y-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void send({
-            action: "settle",
-            sessionId: session.id,
-            taxBps,
-            discountPaise,
-            expectedTotal: summary.total,
-            paymentMethod: method,
-          });
-        }}
-      >
-        <div className="flex items-center justify-between text-xs text-ink-muted">
-          <span>Subtotal {money(summary.subtotal)}</span>
-          <span>
-            Tax {money(summary.tax)} · Total {money(summary.total)}
+            {session.orders.length} order{session.orders.length === 1 ? "" : "s"} · {totalItems}{" "}
+            item{totalItems === 1 ? "" : "s"}
           </span>
         </div>
+        {session.billRequested && (
+          <Badge tone="warning" dot>
+            Guest requested check
+          </Badge>
+        )}
+      </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+      {items.length > 0 && (
+        <div className="rounded-xl border border-line bg-surface-subtle/40 overflow-hidden">
+          <div className="px-3.5 py-2 border-b border-line bg-canvas/70 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+            Ordered items · Table {tableLabel}
+          </div>
+          <ul className="divide-y divide-line/60 max-h-44 overflow-y-auto px-3.5">
+            {items.map((item) => (
+              <li
+                key={item.dishName}
+                className="py-2 flex items-center justify-between gap-3 text-xs sm:text-sm"
+              >
+                <span className="text-ink font-medium min-w-0 truncate">
+                  {item.dishName}{" "}
+                  <span className="text-ink-muted font-normal">× {item.quantity}</span>
+                </span>
+                <span className="font-medium text-ink tabular-nums flex-shrink-0">
+                  {money(item.totalPaise)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Bill breakdown card */}
+      <div className="rounded-xl border border-line bg-canvas/80 p-3.5 space-y-2 text-xs sm:text-sm">
+        <div className="flex items-center justify-between text-ink-muted">
+          <span>Subtotal {money(summary.subtotal)}</span>
+          <span className="tabular-nums">{money(summary.subtotal)}</span>
+        </div>
+        {Math.min(discountPaise, summary.subtotal) > 0 && (
+          <div className="flex items-center justify-between text-emerald-700">
+            <span>Discount</span>
+            <span className="tabular-nums">
+              -{money(Math.min(discountPaise, summary.subtotal))}
+            </span>
+          </div>
+        )}
+        <div className="flex items-center justify-between text-ink-muted">
+          <span>Tax ({(taxBps / 100).toFixed(taxBps % 100 === 0 ? 0 : 2)}%)</span>
+          <span className="tabular-nums">+{money(summary.tax)}</span>
+        </div>
+        <div className="pt-2 border-t border-line flex items-center justify-between text-base font-display font-semibold text-ink">
+          <span>Total payable</span>
+          <span className="text-primary tabular-nums">{money(summary.total)}</span>
+        </div>
+      </div>
+
+      {/* Settlement inputs */}
+      <fieldset disabled={busy} className="space-y-3.5 min-w-0">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="block text-xs font-medium text-ink-muted">
             Discount (₹)
             <input
@@ -100,25 +222,29 @@ function Billing({ session, send }: { session: Session; send: Command }) {
               onChange={(e) => setTax(e.target.value)}
             />
           </label>
-          <label className="block text-xs font-medium text-ink-muted">
-            Payment method
-            <select
-              className="input mt-1 py-2"
-              value={method}
-              onChange={(e) => setMethod(e.target.value)}
-            >
-              {["Cash", "UPI", "Card"].map((m) => (
-                <option key={m}>{m}</option>
-              ))}
-            </select>
-          </label>
         </div>
 
-        <button className="btn-primary w-full text-xs sm:text-sm">
-          Record payment and close
+        <label className="block text-xs font-medium text-ink-muted">
+          Payment method
+          <select
+            className="input mt-1 py-2"
+            value={method}
+            onChange={(e) => setMethod(e.target.value)}
+          >
+            {["Cash", "UPI", "Card"].map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <button className="btn-primary w-full text-sm">
+          <Receipt className="w-4 h-4" />
+          <span>Record payment and close</span>
         </button>
-      </form>
-    </details>
+      </fieldset>
+    </form>
   );
 }
 
@@ -132,8 +258,14 @@ export default function Tables({
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState<FilterTab>("all");
+  const [search, setSearch] = useState("");
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [billingTableId, setBillingTableId] = useState<string | null>(null);
+  const [editingTableId, setEditingTableId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  async function send(data: Record<string, unknown>) {
+  async function send(data: Record<string, unknown>): Promise<boolean> {
     setBusy(true);
     setError("");
     try {
@@ -150,27 +282,105 @@ export default function Tables({
         throw new Error(body?.error || "Unable to save. Please try again.");
       }
       router.refresh();
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to save.");
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
+  function copyCode(sessionId: string, code: string) {
+    if (!navigator.clipboard) return;
+    void navigator.clipboard.writeText(code).then(() => {
+      setCopiedId(sessionId);
+      setTimeout(() => {
+        setCopiedId((curr) => (curr === sessionId ? null : curr));
+      }, 1500);
+    });
+  }
+
+  const counts = useMemo(() => {
+    let billRequested = 0;
+    let occupied = 0;
+    let vacant = 0;
+    let inactive = 0;
+    for (const t of tables) {
+      if (!t.active) {
+        inactive += 1;
+      } else if (t.sessions[0]) {
+        occupied += 1;
+        if (t.sessions[0].billRequested) billRequested += 1;
+      } else {
+        vacant += 1;
+      }
+    }
+    return {
+      all: tables.length,
+      billRequested,
+      occupied,
+      vacant,
+      inactive,
+    };
+  }, [tables]);
+
+  const billRequestedTables = useMemo(
+    () =>
+      tables.filter((t) => {
+        const s = t.sessions[0];
+        return Boolean(t.active && s?.billRequested && s.orders.length > 0);
+      }),
+    [tables],
+  );
+
+  const visibleTables = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return tables.filter((t) => {
+      const session = t.sessions[0];
+      if (filter === "billRequested" && !(t.active && session?.billRequested)) return false;
+      if (filter === "occupied" && !(t.active && session)) return false;
+      if (filter === "vacant" && !(t.active && !session)) return false;
+      if (filter === "inactive" && t.active) return false;
+      if (!q) return true;
+      return (
+        t.label.toLowerCase().includes(q) ||
+        (session?.joinCode?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [tables, filter, search]);
+
+  const billingTable = billingTableId ? tables.find((t) => t.id === billingTableId) : undefined;
+  const billingSession = billingTable?.sessions[0];
+  const editingTable = editingTableId ? tables.find((t) => t.id === editingTableId) : undefined;
+
   return (
     <section className="card p-4 sm:p-6 space-y-5">
       {/* Header & Quick Links */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-line">
-        <div>
+        <div className="min-w-0">
           <h2 className="text-lg sm:text-xl font-display font-semibold text-ink">
             Tables and billing
           </h2>
           <p className="text-xs text-ink-muted mt-0.5">
-            Open table sessions, share 4-digit seating codes, and settle bills.
+            Open sessions, share 4-digit seating codes, and settle table checks.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSetupOpen((open) => !open)}
+            aria-expanded={setupOpen}
+            className={`px-3 py-2 min-h-[36px] text-xs rounded-xl border font-medium inline-flex items-center gap-1.5 transition-all ${
+              setupOpen
+                ? "bg-primary text-white border-transparent shadow-xs"
+                : "bg-surface text-ink border-line-strong hover:bg-surface-subtle"
+            }`}
+          >
+            <Settings2 className={`w-3.5 h-3.5 ${setupOpen ? "text-white" : "text-primary"}`} />
+            <span>Table setup and tax</span>
+          </button>
           <Link
             href={"/service/menu/" + restaurant.id}
             prefetch={false}
@@ -208,24 +418,60 @@ export default function Tables({
         </div>
       )}
 
-      <fieldset disabled={busy} className="space-y-5 min-w-0">
-        {/* Table setup & tax */}
-        <details className="rounded-xl border border-line bg-canvas/70 p-3.5">
-          <summary className="cursor-pointer text-sm font-semibold text-ink inline-flex items-center gap-2">
-            <Settings2 className="w-4 h-4 text-primary" />
-            <span>Table setup and tax</span>
-          </summary>
+      {/* Priority Check Alert Strip */}
+      {billRequestedTables.length > 0 && (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50/70 p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center flex-shrink-0">
+              <BellRing className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-semibold text-amber-950">
+                {billRequestedTables.length === 1
+                  ? `Table ${billRequestedTables[0].label} is waiting for settlement`
+                  : `${billRequestedTables.length} tables waiting for settlement`}
+              </p>
+              <p className="text-xs text-amber-800">
+                Click a table below to open the checkout drawer.
+              </p>
+            </div>
+          </div>
 
-          <div className="mt-4 pt-4 border-t border-line grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {billRequestedTables.map((t) => {
+              const s = t.sessions[0];
+              const summary = bill(s.orders, s.taxBps, 0);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setBillingTableId(t.id)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 text-xs font-semibold shadow-xs transition-colors"
+                >
+                  <span>Table {t.label}</span>
+                  <span className="opacity-90 tabular-nums">· {money(summary.total)}</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <fieldset disabled={busy} className="space-y-5 min-w-0">
+        {/* Inline Non-blocking Table Setup & Default Tax Panel */}
+        {setupOpen && (
+          <div className="rounded-2xl border border-line bg-canvas/80 p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
             <form
               className="flex flex-wrap items-end gap-2.5"
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
-                const f = e.currentTarget;
-                void send({
+                const form = e.currentTarget;
+                const ok = await send({
                   action: "create",
-                  label: new FormData(f).get("label"),
+                  label: new FormData(form).get("label"),
                 });
+                if (ok) form.reset();
               }}
             >
               <label className="flex-1 min-w-[160px] text-xs font-medium text-ink-muted">
@@ -272,18 +518,87 @@ export default function Tables({
               <button className="btn-secondary text-xs sm:text-sm">Save tax</button>
             </form>
           </div>
-        </details>
+        )}
+
+        {/* Filter Tabs & Search Toolbar */}
+        {tables.length > 0 && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="ui-tabs max-w-full overflow-x-auto">
+              {(
+                [
+                  { id: "all", label: "All", count: counts.all },
+                  ...(counts.billRequested > 0
+                    ? [{ id: "billRequested", label: "Bill Requested", count: counts.billRequested }]
+                    : []),
+                  { id: "occupied", label: "Occupied", count: counts.occupied },
+                  { id: "vacant", label: "Vacant", count: counts.vacant },
+                  ...(counts.inactive > 0
+                    ? [{ id: "inactive", label: "Inactive", count: counts.inactive }]
+                    : []),
+                ] as { id: FilterTab; label: string; count: number }[]
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilter(tab.id)}
+                  className={`ui-tab whitespace-nowrap ${filter === tab.id ? "ui-tab-active" : ""}`}
+                >
+                  <span>{tab.label}</span>
+                  <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-canvas text-ink-muted tabular-nums">
+                    {tab.count}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full sm:w-56 flex-shrink-0">
+              <Search className="w-3.5 h-3.5 text-ink-soft absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Find table or code…"
+                aria-label="Find table or seating code"
+                className="input pl-8 py-2 text-xs"
+              />
+            </div>
+          </div>
+        )}
 
         {tables.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-line-strong bg-canvas/50 p-10 text-center">
-            <p className="text-sm text-ink-muted">
-              Add your first table to generate its permanent QR card.
+          <div className="rounded-2xl border border-dashed border-line-strong bg-canvas/50 p-10 text-center space-y-2">
+            <p className="text-sm font-medium text-ink">No tables configured yet</p>
+            <p className="text-xs text-ink-muted">
+              Click &ldquo;Table setup and tax&rdquo; above to add your first table and permanent QR card.
             </p>
+          </div>
+        ) : visibleTables.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-line-strong bg-canvas/50 p-8 text-center space-y-3">
+            <p className="text-sm text-ink-muted">
+              No tables match this filter.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setFilter("all");
+                setSearch("");
+              }}
+              className="btn-outline text-xs px-3 py-1.5 min-h-[34px]"
+            >
+              Show all tables
+            </button>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {tables.map((t) => {
+            {visibleTables.map((t) => {
               const session = t.sessions[0];
+              const summary = session ? bill(session.orders, session.taxBps, 0) : null;
+              const itemCount = session
+                ? session.orders.reduce(
+                    (acc, o) => acc + o.lines.reduce((n, l) => n + l.quantity, 0),
+                    0,
+                  )
+                : 0;
               const statusTone = !t.active
                 ? "neutral"
                 : session?.billRequested
@@ -293,47 +608,101 @@ export default function Tables({
                     : "success";
               const statusLabel = !t.active
                 ? "Inactive"
-                : session
-                  ? "Occupied"
-                  : "Vacant";
+                : session?.billRequested
+                  ? "Bill Requested"
+                  : session
+                    ? "Occupied"
+                    : "Vacant";
 
               return (
                 <article
                   key={t.id}
-                  className={`rounded-2xl border p-4 flex flex-col justify-between transition-all ${
+                  className={`rounded-2xl border p-4 flex flex-col justify-between gap-3.5 transition-all min-w-0 ${
                     session?.billRequested
-                      ? "border-amber-300 bg-amber-50/30"
+                      ? "border-amber-300 bg-amber-50/40 shadow-xs"
                       : session
                         ? "border-primary/40 bg-surface shadow-xs"
-                        : "border-line bg-surface"
+                        : !t.active
+                          ? "border-line bg-surface-muted/40 opacity-85"
+                          : "border-line bg-surface hover:border-line-strong"
                   }`}
                 >
-                  <div>
+                  <div className="space-y-3 min-w-0">
+                    {/* Card Header */}
                     <header className="flex items-start justify-between gap-2 pb-3 border-b border-line">
                       <div className="min-w-0">
                         <h3 className="text-base font-display font-semibold text-ink truncate">
                           Table {t.label}
                         </h3>
-                        {session && (
-                          <p className="text-xs text-ink-muted mt-0.5">
-                            Seating code{" "}
-                            <strong className="font-mono text-sm text-primary bg-primary-soft/60 px-2 py-0.5 rounded-md">
-                              {session.joinCode}
-                            </strong>
+                        {session ? (
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            <span className="text-xs text-ink-muted">
+                              Seating code{" "}
+                              <strong className="font-mono text-sm text-primary bg-primary-soft/70 px-2 py-0.5 rounded-md">
+                                {session.joinCode}
+                              </strong>
+                            </span>
+                            {session.joinCode && (
+                              <button
+                                type="button"
+                                onClick={() => copyCode(session.id, session.joinCode!)}
+                                title="Copy seating code"
+                                aria-label={`Copy seating code for Table ${t.label}`}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] text-ink-muted hover:text-ink hover:bg-canvas transition-colors"
+                              >
+                                {copiedId === session.id ? (
+                                  <Check className="w-3 h-3 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-ink-muted mt-1">
+                            {t.active ? "Ready to seat guests" : "Deactivated from floor"}
                           </p>
                         )}
                       </div>
+
                       <Badge tone={statusTone} dot>
                         {statusLabel}
                       </Badge>
                     </header>
 
-                    {/* Primary table actions */}
-                    <div className="flex flex-wrap items-center gap-2 mt-3">
+                    {/* Live Running Tab Metrics for Occupied Table */}
+                    {session && summary && (
+                      <div className="rounded-xl bg-canvas/80 border border-line px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="space-y-0.5 min-w-0">
+                          <p className="text-ink-muted truncate">
+                            {session.orders.length === 0
+                              ? "No orders placed yet"
+                              : `${session.orders.length} order${session.orders.length === 1 ? "" : "s"} · ${itemCount} item${itemCount === 1 ? "" : "s"}`}
+                          </p>
+                          {session.openedAt && (
+                            <p className="text-[11px] text-ink-soft inline-flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              <span>Seated {formatIstTime(session.openedAt)}</span>
+                            </p>
+                          )}
+                        </div>
+                        <div className="text-right flex-shrink-0">
+                          <span className="block text-[10px] uppercase tracking-wider text-ink-muted font-medium">
+                            Est. total
+                          </span>
+                          <span className="text-sm font-display font-semibold text-ink tabular-nums">
+                            {money(summary.total)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Primary Floor Actions */}
+                    <div className="flex flex-wrap items-center gap-2">
                       {t.active && !session && (
                         <button
                           type="button"
-                          onClick={() => send({ action: "open", tableId: t.id })}
+                          onClick={() => void send({ action: "open", tableId: t.id })}
                           className="btn-primary text-xs px-3 py-2 min-h-[36px]"
                         >
                           <Play className="w-3.5 h-3.5" />
@@ -359,7 +728,7 @@ export default function Tables({
                             <button
                               type="button"
                               onClick={() =>
-                                send({ action: "closeEmpty", sessionId: session.id })
+                                void send({ action: "closeEmpty", sessionId: session.id })
                               }
                               className="btn-outline text-xs px-3 py-2 min-h-[36px]"
                             >
@@ -370,76 +739,143 @@ export default function Tables({
                         </>
                       )}
 
-                      {t.active && (
-                        <Link
-                          href={"/service/card/" + t.id}
-                          prefetch={false}
-                          className="btn-secondary text-xs px-3 py-2 min-h-[36px]"
-                        >
-                          <QrCode className="w-3.5 h-3.5" />
-                          <span>Print or download QR</span>
-                        </Link>
-                      )}
-                    </div>
-
-                    {session && session.orders.length > 0 && (
-                      <Billing key={session.id} session={session} send={send} />
-                    )}
-                  </div>
-
-                  {/* Table edit accordion */}
-                  <details className="mt-3 pt-2.5 border-t border-line/70">
-                    <summary className="cursor-pointer text-xs font-medium text-ink-muted hover:text-ink">
-                      Edit table
-                    </summary>
-                    <div className="mt-2.5 space-y-2.5">
-                      <form
-                        className="flex flex-wrap items-end gap-2"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          void send({
-                            action: "rename",
-                            tableId: t.id,
-                            label: new FormData(e.currentTarget).get("label"),
-                          });
-                        }}
-                      >
-                        <label className="flex-1 min-w-[120px] text-xs font-medium text-ink-muted">
-                          Table name
-                          <input
-                            name="label"
-                            className="input mt-1 py-1.5 text-xs"
-                            defaultValue={t.label}
-                            maxLength={32}
-                            required
-                          />
-                        </label>
-                        <button className="btn-secondary text-xs px-3 py-1.5 min-h-[34px]">
-                          Rename
-                        </button>
-                      </form>
-                      {!session && (
+                      {session && session.orders.length > 0 && summary && (
                         <button
                           type="button"
-                          onClick={() =>
-                            send({
-                              action: t.active ? "deactivate" : "activate",
-                              tableId: t.id,
-                            })
-                          }
-                          className="btn-outline w-full text-xs py-1.5 min-h-[34px]"
+                          onClick={() => setBillingTableId(t.id)}
+                          className={`text-xs px-3 py-2 min-h-[36px] rounded-xl font-semibold inline-flex items-center gap-1.5 transition-all border ${
+                            session.billRequested
+                              ? "bg-amber-600 hover:bg-amber-700 text-white border-transparent shadow-xs"
+                              : "bg-primary-soft hover:bg-primary/20 text-primary-active border-primary/25"
+                          }`}
                         >
-                          {t.active ? "Deactivate" : "Reactivate"}
+                          <Receipt className="w-3.5 h-3.5" />
+                          <span>
+                            Bill · {money(summary.total)}
+                            {session.billRequested ? " · Requested" : ""}
+                          </span>
                         </button>
                       )}
                     </div>
-                  </details>
+                  </div>
+
+                  {/* Card Footer: QR Card & Edit Table */}
+                  <footer className="pt-2.5 border-t border-line/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    {t.active ? (
+                      <Link
+                        href={"/service/card/" + t.id}
+                        prefetch={false}
+                        className="inline-flex items-center gap-1.5 text-ink-muted hover:text-primary font-medium transition-colors"
+                      >
+                        <QrCode className="w-3.5 h-3.5" />
+                        <span>Print or download QR</span>
+                      </Link>
+                    ) : (
+                      <span className="text-ink-soft">QR hidden while inactive</span>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setEditingTableId(t.id)}
+                      className="inline-flex items-center gap-1 text-ink-muted hover:text-ink font-medium px-2 py-1 rounded-lg hover:bg-canvas transition-colors"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      <span>Edit table</span>
+                    </button>
+                  </footer>
                 </article>
               );
             })}
           </div>
         )}
       </fieldset>
+
+      {/* Slide-Over Settlement Drawer */}
+      <Modal
+        open={Boolean(billingTable && billingSession)}
+        onClose={() => setBillingTableId(null)}
+        variant="drawer"
+        title={billingTable ? `Settle Table ${billingTable.label}` : "Settle bill"}
+        subtitle={
+          billingSession
+            ? `Seating code ${billingSession.joinCode ?? "—"} · ${restaurant.name}`
+            : undefined
+        }
+      >
+        {billingTable && billingSession && (
+          <BillingDrawerForm
+            key={billingSession.id}
+            tableLabel={billingTable.label}
+            session={billingSession}
+            busy={busy}
+            send={send}
+            onSettled={() => setBillingTableId(null)}
+          />
+        )}
+      </Modal>
+
+      {/* Edit Table Modal */}
+      <Modal
+        open={Boolean(editingTable)}
+        onClose={() => setEditingTableId(null)}
+        title={editingTable ? `Edit Table ${editingTable.label}` : "Edit table"}
+        subtitle="Rename this table or change its availability on the floor."
+        maxWidthClass="max-w-md"
+      >
+        {editingTable && (
+          <div className="space-y-4">
+            <form
+              className="space-y-3"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const ok = await send({
+                  action: "rename",
+                  tableId: editingTable.id,
+                  label: new FormData(e.currentTarget).get("label"),
+                });
+                if (ok) setEditingTableId(null);
+              }}
+            >
+              <label className="block text-xs font-medium text-ink-muted">
+                Table name
+                <input
+                  name="label"
+                  className="input mt-1"
+                  defaultValue={editingTable.label}
+                  maxLength={32}
+                  required
+                />
+              </label>
+              <button disabled={busy} className="btn-primary w-full text-xs sm:text-sm">
+                Save table name
+              </button>
+            </form>
+
+            {editingTable.sessions.length === 0 ? (
+              <div className="pt-3 border-t border-line">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    const ok = await send({
+                      action: editingTable.active ? "deactivate" : "activate",
+                      tableId: editingTable.id,
+                    });
+                    if (ok) setEditingTableId(null);
+                  }}
+                  className="btn-outline w-full text-xs sm:text-sm"
+                >
+                  {editingTable.active ? "Deactivate table" : "Reactivate table"}
+                </button>
+              </div>
+            ) : (
+              <p className="text-xs text-ink-muted pt-2 border-t border-line">
+                Close or settle the active dining session before deactivating this table.
+              </p>
+            )}
+          </div>
+        )}
+      </Modal>
     </section>
   );
 }
