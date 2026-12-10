@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { canServe, currentStaff } from "@/lib/staff";
-import { isTrustedPushEndpoint, pushConfigured, vapidPublicKey } from "@/lib/push";
+import {
+  isTrustedPushEndpoint,
+  pushConfigured,
+  sendDirectPush,
+  vapidPublicKey,
+} from "@/lib/push";
 
 const endpointSchema = z
   .string()
@@ -111,6 +116,49 @@ export async function DELETE(request: NextRequest) {
   await prisma.pushSubscription.deleteMany({
     where: { endpoint: parsed.data.endpoint, userId: staff.id },
   });
+
+  return NextResponse.json({ ok: true });
+}
+
+export async function PATCH(request: NextRequest) {
+  const staff = await currentStaff();
+  if (!staff) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const parsed = unsubscribeSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid subscription endpoint." }, { status: 400 });
+  }
+
+  const sub = await prisma.pushSubscription.findFirst({
+    where: { endpoint: parsed.data.endpoint, userId: staff.id },
+    select: { id: true, endpoint: true, p256dh: true, auth: true, restaurantId: true },
+  });
+  if (!sub) {
+    return NextResponse.json(
+      { error: "Subscription not found on server. Re-enable push alerts." },
+      { status: 404 },
+    );
+  }
+
+  const res = await sendDirectPush(sub, {
+    title: "Noiza · Test Notification",
+    body: "Background alerts are working on this device even when the tab is closed.",
+    url: sub.restaurantId ? `/service?restaurant=${sub.restaurantId}` : "/service",
+    tag: `test-${Date.now()}`,
+    restaurantId: sub.restaurantId,
+    forceNotification: true,
+  });
+
+  if (!res.ok) {
+    if (res.statusCode === 404 || res.statusCode === 410) {
+      await prisma.pushSubscription.delete({ where: { id: sub.id } });
+    }
+    return NextResponse.json(
+      { error: res.error || "Push provider rejected this subscription." },
+      { status: 502 },
+    );
+  }
 
   return NextResponse.json({ ok: true });
 }

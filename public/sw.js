@@ -1,3 +1,11 @@
+self.addEventListener("install", () => {
+  self.skipWaiting();
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
 function queryClientHandled(client, payload) {
   return new Promise((resolve) => {
     if (client.visibilityState !== "visible") {
@@ -35,14 +43,16 @@ self.addEventListener("push", (event) => {
   try {
     payload = event.data.json();
   } catch {
-    payload = { title: "MenuQR Alert", body: event.data.text() };
+    payload = { title: "Noiza Alert", body: event.data.text() };
   }
 
-  const title = payload.title || "MenuQR Service Alert";
+  const title = payload.title || "Noiza Service Alert";
   const options = {
     body: payload.body || "New update on your service board.",
-    tag: payload.tag || "menuqr-service",
+    tag: payload.tag || "noiza-service",
     renotify: true,
+    silent: false,
+    timestamp: Date.now(),
     requireInteraction: Boolean(payload.requireInteraction),
     vibrate: [220, 100, 220, 100, 220],
     data: {
@@ -51,19 +61,30 @@ self.addEventListener("push", (event) => {
   };
 
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clients) => {
-      const serviceClients = clients.filter((client) => client.url.includes("/service"));
-      const results = await Promise.all(
-        serviceClients.map((client) => queryClientHandled(client, payload)),
-      );
+    (async () => {
+      if (payload.forceNotification) {
+        return self.registration.showNotification(title, options);
+      }
+      try {
+        const clients = await self.clients.matchAll({
+          type: "window",
+          includeUncontrolled: true,
+        });
+        const serviceClients = clients.filter((client) => client.url.includes("/service"));
+        const results = await Promise.all(
+          serviceClients.map((client) => queryClientHandled(client, payload)),
+        );
 
-      // Suppress system notification only if a matching visible board confirmed handling it.
-      if (results.some(Boolean)) {
-        return undefined;
+        // Suppress system notification only if a matching visible board confirmed handling it.
+        if (results.some(Boolean)) {
+          return undefined;
+        }
+      } catch {
+        // Fallback to showing system notification
       }
 
       return self.registration.showNotification(title, options);
-    }),
+    })(),
   );
 });
 

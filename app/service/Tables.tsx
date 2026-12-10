@@ -3,9 +3,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
-  UtensilsCrossed,
-  BarChart3,
-  History,
   QrCode,
   PlusCircle,
   Settings2,
@@ -492,30 +489,6 @@ export default function Tables({
             <Settings2 className={`w-3.5 h-3.5 ${setupOpen ? "text-white" : "text-primary"}`} />
             <span>Table setup and tax</span>
           </button>
-          <Link
-            href={"/service/menu/" + restaurant.id}
-            prefetch={false}
-            className="btn-outline px-3 py-2 min-h-[36px] text-xs"
-          >
-            <UtensilsCrossed className="w-3.5 h-3.5 text-primary" />
-            <span>Edit menu</span>
-          </Link>
-          <Link
-            href={"/service/sales/" + restaurant.id}
-            prefetch={false}
-            className="btn-outline px-3 py-2 min-h-[36px] text-xs"
-          >
-            <BarChart3 className="w-3.5 h-3.5 text-primary" />
-            <span>Sales report</span>
-          </Link>
-          <Link
-            href={"/service/history/" + restaurant.id}
-            prefetch={false}
-            className="btn-outline px-3 py-2 min-h-[36px] text-xs"
-          >
-            <History className="w-3.5 h-3.5 text-primary" />
-            <span>Order history and invoices</span>
-          </Link>
         </div>
       </div>
 

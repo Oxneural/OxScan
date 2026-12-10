@@ -72,6 +72,19 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
+function sameApplicationKey(
+  currentKey: ArrayBuffer | null | undefined,
+  expected: Uint8Array,
+): boolean {
+  if (!currentKey) return true;
+  const view = new Uint8Array(currentKey);
+  if (view.byteLength !== expected.byteLength) return false;
+  for (let i = 0; i < view.byteLength; i++) {
+    if (view[i] !== expected[i]) return false;
+  }
+  return true;
+}
+
 export default function Board({
   restaurant,
   role,
@@ -98,8 +111,31 @@ export default function Board({
       ? new Map(initialTickets.map((t) => [t.id, t.status]))
       : null,
   );
+  const alertedAtRef = useRef<Map<string, number>>(new Map());
   const soundEnabledRef = useRef(false);
   const baseTitleRef = useRef<string>("");
+
+  const ORDER_ALERT_TTL_MS = 2 * 60_000;
+
+  useEffect(() => {
+    if (newOrdersAlert.length === 0) return;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setNewOrdersAlert((prev) => {
+        const next = prev.filter(
+          (item) => now - (alertedAtRef.current.get(item.id) ?? now) < ORDER_ALERT_TTL_MS,
+        );
+        return next.length === prev.length ? prev : next;
+      });
+    }, 10_000);
+    return () => clearInterval(timer);
+  }, [newOrdersAlert.length, ORDER_ALERT_TTL_MS]);
+
+  useEffect(() => {
+    if (!alertStatus) return;
+    const timer = setTimeout(() => setAlertStatus(""), 6_000);
+    return () => clearTimeout(timer);
+  }, [alertStatus]);
 
   useEffect(() => {
     baseTitleRef.current = document.title;
@@ -128,7 +164,7 @@ export default function Board({
     };
   }, [newOrdersAlert.length, restaurant.name]);
 
-  // Check Web Push capability and existing subscription
+  // Check Web Push capability, heal stale keys, and sync subscription to active restaurant
   useEffect(() => {
     let active = true;
     const supported =
@@ -149,9 +185,31 @@ export default function Board({
         setPushPublicKey(data.publicKey);
 
         const reg = await navigator.serviceWorker.register("/sw.js");
+        await navigator.serviceWorker.ready;
         const existing = await reg.pushManager.getSubscription();
-        if (active && existing) {
-          setPushSubscribed(true);
+        if (!active || !existing) return;
+
+        const expectedKey = urlBase64ToUint8Array(data.publicKey);
+        if (!sameApplicationKey(existing.options?.applicationServerKey, expectedKey)) {
+          await existing.unsubscribe();
+          if (active) setPushSubscribed(false);
+          return;
+        }
+
+        if (Notification.permission === "granted") {
+          const json = existing.toJSON();
+          const syncRes = await fetch("/api/push/subscribe", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              endpoint: existing.endpoint,
+              keys: json.keys,
+              restaurantId: restaurant.id,
+            }),
+          });
+          if (active && syncRes.ok) {
+            setPushSubscribed(true);
+          }
         }
       } catch {
         // ignore service worker init errors on unsupported contexts
@@ -161,25 +219,43 @@ export default function Board({
     return () => {
       active = false;
     };
-  }, []);
+  }, [restaurant.id]);
 
   const applyTickets = useCallback((nextTickets: Ticket[]) => {
+    const now = Date.now();
     if (seenTicketsRef.current) {
       const newlyReceived: Ticket[] = [];
       let newlyReady = false;
       for (const t of nextTickets) {
         const prevStatus = seenTicketsRef.current.get(t.id);
-        if (!prevStatus && t.status === "Received") {
+        const ageMs = now - new Date(t.createdAt).getTime();
+        if (!prevStatus && t.status === "Received" && ageMs < 3 * 60_000) {
           newlyReceived.push(t);
+          if (!alertedAtRef.current.has(t.id)) {
+            alertedAtRef.current.set(t.id, now);
+          }
         } else if (prevStatus && prevStatus !== "Ready" && t.status === "Ready") {
           newlyReady = true;
         }
       }
 
+      // Only un-accepted ("Received") tickets remain in the banner, expiring after 2 minutes.
+      const receivedIds = new Set(
+        nextTickets.filter((t) => t.status === "Received").map((t) => t.id),
+      );
+      for (const id of Array.from(alertedAtRef.current.keys())) {
+        if (!receivedIds.has(id)) {
+          alertedAtRef.current.delete(id);
+        }
+      }
+
       if (newlyReceived.length > 0) {
-        const nextIds = new Set(nextTickets.map((t) => t.id));
         setNewOrdersAlert((prev) => {
-          const retained = prev.filter((p) => nextIds.has(p.id));
+          const retained = prev.filter(
+            (p) =>
+              receivedIds.has(p.id) &&
+              now - (alertedAtRef.current.get(p.id) ?? now) < ORDER_ALERT_TTL_MS,
+          );
           const existingIds = new Set(retained.map((p) => p.id));
           return [...newlyReceived.filter((t) => !existingIds.has(t.id)), ...retained].slice(0, 5);
         });
@@ -187,9 +263,12 @@ export default function Board({
           void playKitchenBell("order");
         }
       } else {
-        const nextIds = new Set(nextTickets.map((t) => t.id));
         setNewOrdersAlert((prev) => {
-          const retained = prev.filter((p) => nextIds.has(p.id));
+          const retained = prev.filter(
+            (p) =>
+              receivedIds.has(p.id) &&
+              now - (alertedAtRef.current.get(p.id) ?? now) < ORDER_ALERT_TTL_MS,
+          );
           return retained.length === prev.length ? prev : retained;
         });
         if (newlyReady && (role === "reception" || role === "waiter") && soundEnabledRef.current) {
@@ -200,7 +279,7 @@ export default function Board({
 
     seenTicketsRef.current = new Map(nextTickets.map((t) => [t.id, t.status]));
     setTickets(nextTickets);
-  }, [role]);
+  }, [role, ORDER_ALERT_TTL_MS]);
 
   useEffect(() => {
     if (initialTickets) {
@@ -291,17 +370,31 @@ export default function Board({
         return;
       }
 
+      if (Notification.permission === "denied") {
+        setAlertStatus(
+          "Notifications are blocked for this site. Click the site settings icon in the address bar and set Notifications to Allow.",
+        );
+        return;
+      }
+
       const permission = await Notification.requestPermission();
       if (permission !== "granted") {
         setAlertStatus("Allow browser notifications in site settings to receive background alerts.");
         return;
       }
 
+      const expectedKey = urlBase64ToUint8Array(pushPublicKey);
+      let activeSub = existing;
+      if (activeSub && !sameApplicationKey(activeSub.options?.applicationServerKey, expectedKey)) {
+        await activeSub.unsubscribe();
+        activeSub = null;
+      }
+
       const subscription =
-        existing ??
+        activeSub ??
         (await reg.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(pushPublicKey),
+          applicationServerKey: expectedKey,
         }));
 
       const json = subscription.toJSON();
@@ -335,6 +428,35 @@ export default function Board({
       setAlertStatus(
         e instanceof Error ? e.message : "Could not update push notifications.",
       );
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function testPushNotification() {
+    setPushBusy(true);
+    setAlertStatus("");
+    try {
+      const reg = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+      const existing = await reg.pushManager.getSubscription();
+      if (!existing) {
+        setPushSubscribed(false);
+        setAlertStatus("Enable push alerts first before running a test.");
+        return;
+      }
+      const res = await fetch("/api/push/subscribe", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint: existing.endpoint }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(body?.error || "Test push failed.");
+      }
+      setAlertStatus("Test push sent! You should see a system notification right now.");
+    } catch (e) {
+      setAlertStatus(e instanceof Error ? e.message : "Test push failed.");
     } finally {
       setPushBusy(false);
     }
@@ -435,29 +557,43 @@ export default function Board({
           )}
 
           {pushAvailable && (
-            <button
-              type="button"
-              disabled={pushBusy}
-              onClick={() => void togglePush()}
-              className={`px-3 py-1.5 min-h-[36px] text-xs rounded-xl border font-medium inline-flex items-center gap-1.5 transition-colors ${
-                pushSubscribed
-                  ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                  : "bg-surface border-line text-ink-muted hover:text-ink"
-              }`}
-            >
-              {pushSubscribed ? (
-                <BellRing className="w-3.5 h-3.5 text-emerald-600" />
-              ) : (
-                <BellOff className="w-3.5 h-3.5" />
+            <>
+              <button
+                type="button"
+                disabled={pushBusy}
+                onClick={() => void togglePush()}
+                className={`px-3 py-1.5 min-h-[36px] text-xs rounded-xl border font-medium inline-flex items-center gap-1.5 transition-colors ${
+                  pushSubscribed
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                    : "bg-surface border-line text-ink-muted hover:text-ink"
+                }`}
+              >
+                {pushSubscribed ? (
+                  <BellRing className="w-3.5 h-3.5 text-emerald-600" />
+                ) : (
+                  <BellOff className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {pushBusy
+                    ? "Updating…"
+                    : pushSubscribed
+                      ? "Push On"
+                      : "Enable push alerts"}
+                </span>
+              </button>
+              {pushSubscribed && (
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={() => void testPushNotification()}
+                  className="btn-outline px-2.5 py-1.5 min-h-[36px] text-xs"
+                  title="Send a real server push notification to this device"
+                >
+                  <BellRing className="w-3.5 h-3.5 text-primary" />
+                  <span>Test push</span>
+                </button>
               )}
-              <span>
-                {pushBusy
-                  ? "Updating…"
-                  : pushSubscribed
-                    ? "Push On"
-                    : "Enable push alerts"}
-              </span>
-            </button>
+            </>
           )}
 
           <button

@@ -1,33 +1,15 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import {
-  Award,
-  ChefHat,
-  IndianRupee,
-  LayoutDashboard,
-  QrCode,
-  Receipt,
-  ShieldCheck,
-  Store,
-} from "lucide-react";
 import { currentStaff } from "@/lib/staff";
 import { prisma } from "@/lib/prisma";
-import { bill, money } from "@/lib/bill";
 import { Badge } from "@/components/ui/Badge";
-import { KpiCard } from "@/components/ui/KpiCard";
-import Board, { BoardLogout } from "./Board";
+import ServiceNav from "@/components/ServiceNav";
+import Board from "./Board";
 import Tables from "./Tables";
 import LiveUpdates from "@/components/LiveUpdates";
 import StaffForm from "./StaffForm";
 import WaiterTables from "./WaiterTables";
 import { activeTickets } from "@/lib/tickets";
-
-const roleNames: Record<string, string> = {
-  admin: "Super Admin",
-  reception: "Reception",
-  kitchen: "Kitchen",
-  waiter: "Waiter",
-};
 
 export default async function ServicePage({
   searchParams,
@@ -66,7 +48,7 @@ export default async function ServicePage({
   const todayStartUtc = new Date(todayStartIst.getTime() - istOffsetMs);
   const todayEndUtc = new Date(todayEndIst.getTime() - istOffsetMs);
 
-  const [tables, waiterTables, staffAccounts, boardTickets, todayPaidAgg, todayTopDishRows] =
+  const [tables, waiterTables, staffAccounts, boardTickets, todayPaidAgg] =
     await Promise.all([
       restaurant && reception
         ? prisma.diningTable.findMany({
@@ -135,35 +117,12 @@ export default async function ServicePage({
             _sum: { paidPaise: true },
           })
         : null,
-      restaurant && reception
-        ? prisma.orderLine.groupBy({
-            by: ["dishName"],
-            where: {
-              order: {
-                restaurantId: restaurant.id,
-                createdAt: { gte: todayStartUtc, lt: todayEndUtc },
-                status: { not: "Cancelled" },
-              },
-            },
-            _sum: { quantity: true },
-            orderBy: { _sum: { quantity: "desc" } },
-            take: 1,
-          })
-        : [],
     ]);
 
   const occupiedCount = tables.filter((t) => t.sessions.length > 0).length;
   const billRequestedCount = tables.filter((t) => t.sessions[0]?.billRequested).length;
   const vacantCount = tables.filter((t) => t.active && t.sessions.length === 0).length;
-  const openTabsPaise = tables.reduce((total, table) => {
-    const s = table.sessions[0];
-    if (!s) return total;
-    return total + bill(s.orders, s.taxBps, s.discountPaise).total;
-  }, 0);
-  const readyTicketsCount = boardTickets.filter((t) => t.status === "Ready").length;
   const todayCollectedPaise = todayPaidAgg?._sum.paidPaise ?? 0;
-  const todayPaidCount = todayPaidAgg?._count._all ?? 0;
-  const topDishToday = todayTopDishRows[0];
   const serializedTables = tables.map((table) => ({
     ...table,
     sessions: table.sessions.map((session) => ({
@@ -182,78 +141,49 @@ export default async function ServicePage({
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
-      {/* Sticky Service Navbar */}
-      <header className="sticky top-0 z-30 bg-surface/95 backdrop-blur-md border-b border-line">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <Link href={staff.role === "admin" ? "/dashboard" : "/service"} prefetch={false} className="flex items-center gap-2.5 flex-shrink-0">
-              <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center shadow-sm">
-                <QrCode className="w-5 h-5 text-white" />
-              </div>
-              <span className="font-display font-semibold text-lg text-ink">MenuQR</span>
-            </Link>
-            <Badge tone="primary" className="hidden xs:inline-flex sm:inline-flex">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{roleNames[staff.role] ?? staff.role}</span>
-            </Badge>
-            {restaurant && (
-              <span className="hidden md:inline-flex items-center gap-1.5 text-xs text-ink-muted border-l border-line pl-3 truncate">
-                <Store className="w-3.5 h-3.5 text-primary flex-shrink-0" />
-                <span className="font-medium text-ink truncate">{restaurant.name}</span>
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 flex-shrink-0">
-            {staff.role === "admin" && (
-              <Link
-                href="/dashboard"
-                prefetch={false}
-                className="btn-outline px-3 py-1.5 min-h-[36px] text-xs"
-              >
-                <LayoutDashboard className="w-3.5 h-3.5 text-primary" />
-                <span>Dashboard</span>
-              </Link>
-            )}
-            <BoardLogout />
-          </div>
-        </div>
-      </header>
+      <ServiceNav
+        role={staff.role}
+        restaurant={restaurant ?? null}
+        restaurants={staff.role === "admin" ? restaurants : []}
+        activeTicketsCount={tickets.length}
+        floorStats={
+          restaurant && reception
+            ? {
+                vacantCount,
+                occupiedCount,
+                billRequestedCount,
+                todayCollectedPaise,
+              }
+            : undefined
+        }
+      />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-        {/* Page Heading + Venue Switcher */}
-        <section className="card p-4 sm:p-5 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0">
+        {/* Venue Switcher (shown for multi-venue Admin or inactive venue notice) */}
+        {(restaurants.length > 1 || (restaurant && !restaurant.isActive)) && (
+          <section className="card p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-2xl sm:text-3xl font-display font-semibold text-ink">
-                  Restaurant service
+                <h1 className="text-xl sm:text-2xl font-display font-semibold text-ink">
+                  {restaurant?.name ?? "Restaurant service"}
                 </h1>
                 {restaurant && !restaurant.isActive && (
                   <Badge tone="neutral">Inactive Venue</Badge>
                 )}
               </div>
-              <p className="text-xs sm:text-sm text-ink-muted mt-1">
-                {restaurant
-                  ? `Live floor operations, kitchen tickets, and billing for ${restaurant.name}.`
-                  : "Select or activate a restaurant to manage service."}
-              </p>
+              {restaurant && reception && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone="success" dot>{vacantCount} Vacant</Badge>
+                  <Badge tone="primary" dot>{occupiedCount} Occupied</Badge>
+                  {billRequestedCount > 0 && (
+                    <Badge tone="warning" dot>{billRequestedCount} Bill Requested</Badge>
+                  )}
+                </div>
+              )}
             </div>
 
-            {restaurant && reception && (
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge tone="success" dot>{vacantCount} Vacant</Badge>
-                <Badge tone="primary" dot>{occupiedCount} Occupied</Badge>
-                {billRequestedCount > 0 && (
-                  <Badge tone="warning" dot>{billRequestedCount} Bill Requested</Badge>
-                )}
-              </div>
-            )}
-          </div>
-
-          {restaurants.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-line">
-              <nav aria-label="Select restaurant" className="flex flex-wrap items-center gap-2">
+            {restaurants.length > 1 && (
+              <nav aria-label="Select restaurant" className="flex flex-wrap items-center gap-2 pt-2 border-t border-line">
                 {restaurants.map((r) => {
                   const current = restaurant?.id === r.id;
                   return (
@@ -273,25 +203,9 @@ export default async function ServicePage({
                   );
                 })}
               </nav>
-
-              {restaurant && reception && (
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <a href="#floor-tables" className="px-2.5 py-1.5 rounded-lg bg-canvas border border-line hover:bg-surface-subtle font-medium text-ink">
-                    Floor &amp; Tables
-                  </a>
-                  <a href="#kitchen-board" className="px-2.5 py-1.5 rounded-lg bg-canvas border border-line hover:bg-surface-subtle font-medium text-ink">
-                    Kitchen Board
-                  </a>
-                  {staff.role === "admin" && (
-                    <a href="#staff-roster" className="px-2.5 py-1.5 rounded-lg bg-canvas border border-line hover:bg-surface-subtle font-medium text-ink">
-                      Staff ({staffAccounts.filter((a) => a.isActive).length})
-                    </a>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </section>
+            )}
+          </section>
+        )}
 
         {restaurant && <LiveUpdates />}
 
@@ -312,54 +226,6 @@ export default async function ServicePage({
             slug={restaurant.slug}
             tables={waiterTables}
           />
-        )}
-
-        {restaurant && reception && (
-          <section aria-label="Today at a glance" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <KpiCard
-              label="Today Collected"
-              value={money(todayCollectedPaise)}
-              sub={`${todayPaidCount} settled bill${todayPaidCount === 1 ? "" : "s"} · Full report →`}
-              icon={IndianRupee}
-              iconClassName="bg-primary text-white"
-              href={`/service/sales/${restaurant.id}`}
-            />
-            <KpiCard
-              label="Open Tables Tab"
-              value={money(openTabsPaise)}
-              sub={
-                billRequestedCount > 0
-                  ? `${occupiedCount} active · ${billRequestedCount} check req.`
-                  : `${occupiedCount} active table${occupiedCount === 1 ? "" : "s"}`
-              }
-              icon={Receipt}
-              iconClassName="bg-amber-600 text-white"
-            />
-            <KpiCard
-              label="Kitchen Queue"
-              value={tickets.length}
-              sub={
-                readyTicketsCount > 0
-                  ? `${readyTicketsCount} ready to serve`
-                  : "Live prep & pass queue"
-              }
-              icon={ChefHat}
-              iconClassName="bg-terracotta text-white"
-              href="#kitchen-board"
-            />
-            <KpiCard
-              label="Top Dish Today"
-              value={topDishToday?.dishName ?? "No orders yet"}
-              sub={
-                topDishToday?._sum.quantity
-                  ? `${topDishToday._sum.quantity} ordered today · Insights →`
-                  : "Updates as orders come in"
-              }
-              icon={Award}
-              iconClassName="bg-ink-muted text-white"
-              href={`/service/sales/${restaurant.id}`}
-            />
-          </section>
         )}
 
         {restaurant && reception && (

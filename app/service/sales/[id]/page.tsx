@@ -1,20 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
-  ArrowLeft,
   Award,
   BadgePercent,
   Clock,
-  History,
   IndianRupee,
   Receipt,
-  Store,
   Utensils,
   Wallet,
 } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { canServe, currentStaff } from "@/lib/staff";
 import { bill, money } from "@/lib/bill";
+import ServiceNav from "@/components/ServiceNav";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { Badge } from "@/components/ui/Badge";
 import {
@@ -38,10 +36,11 @@ export default async function Sales({
   searchParams: Promise<{ date?: string; period?: string }>;
 }) {
   const { id } = await params;
-  if (!canServe(await currentStaff(), id, ["reception"])) notFound();
+  const staff = await currentStaff();
+  if (!staff || !canServe(staff, id, ["reception"])) notFound();
   const restaurant = await prisma.restaurant.findUnique({
     where: { id },
-    select: { name: true },
+    select: { id: true, name: true, slug: true, isActive: true },
   });
   if (!restaurant) notFound();
 
@@ -245,35 +244,7 @@ export default async function Sales({
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-20 bg-surface/95 backdrop-blur-md border-b border-line">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <Link
-              href={"/service?restaurant=" + id}
-              className="btn-outline px-3 py-1.5 min-h-[36px] text-xs flex-shrink-0"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to service</span>
-            </Link>
-            <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-ink-muted truncate">
-              <Store className="w-3.5 h-3.5 text-primary flex-shrink-0" />
-              <span className="font-medium text-ink truncate">{restaurant.name}</span>
-              <span>· IST</span>
-            </span>
-          </div>
-
-          <Link
-            href={"/service/history/" + id}
-            prefetch={false}
-            className="btn-outline px-3 py-1.5 min-h-[36px] text-xs flex-shrink-0"
-          >
-            <History className="w-3.5 h-3.5 text-primary" />
-            <span className="hidden xs:inline">Order history and invoices</span>
-            <span className="xs:hidden">Invoices</span>
-          </Link>
-        </div>
-      </header>
+      <ServiceNav role={staff.role} restaurant={restaurant} />
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {/* Header & Period Switcher */}

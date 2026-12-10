@@ -1,4 +1,4 @@
-import webpush from "web-push";
+import { sendNotification, setVapidDetails } from "web-push";
 import { prisma } from "./prisma";
 
 const EXACT_PUSH_HOSTS = new Set([
@@ -42,7 +42,7 @@ let vapidInitialized = false;
 function ensureVapid(): boolean {
   if (!pushConfigured()) return false;
   if (!vapidInitialized) {
-    webpush.setVapidDetails(
+    setVapidDetails(
       process.env.VAPID_SUBJECT || "mailto:alerts@menuqr.local",
       process.env.VAPID_PUBLIC_KEY!,
       process.env.VAPID_PRIVATE_KEY!,
@@ -50,6 +50,37 @@ function ensureVapid(): boolean {
     vapidInitialized = true;
   }
   return true;
+}
+
+/** Sends a single Web Push payload directly (used for subscription verification/testing). */
+export async function sendDirectPush(
+  sub: { endpoint: string; p256dh: string; auth: string },
+  payload: Record<string, unknown>,
+): Promise<{ ok: boolean; statusCode?: number; error?: string }> {
+  if (!ensureVapid()) {
+    return { ok: false, error: "VAPID keys not configured." };
+  }
+  if (!isTrustedPushEndpoint(sub.endpoint)) {
+    return { ok: false, error: "Untrusted push endpoint." };
+  }
+  try {
+    await sendNotification(
+      {
+        endpoint: sub.endpoint,
+        keys: { p256dh: sub.p256dh, auth: sub.auth },
+      },
+      JSON.stringify(payload),
+      { TTL: 120, timeout: 5000 },
+    );
+    return { ok: true };
+  } catch (err) {
+    const pushErr = err as { statusCode?: number; body?: string; message?: string };
+    return {
+      ok: false,
+      statusCode: pushErr?.statusCode,
+      error: pushErr?.body || pushErr?.message || "Push delivery failed.",
+    };
+  }
 }
 
 export async function sendRestaurantPush({
@@ -122,7 +153,7 @@ export async function sendRestaurantPush({
           return;
         }
         try {
-          await webpush.sendNotification(
+          await sendNotification(
             {
               endpoint: sub.endpoint,
               keys: { p256dh: sub.p256dh, auth: sub.auth },
@@ -131,9 +162,11 @@ export async function sendRestaurantPush({
             { TTL: 120, timeout: 5000 },
           );
         } catch (err) {
-          const status = (err as { statusCode?: number })?.statusCode;
+          const status = (err as { statusCode?: number; message?: string })?.statusCode;
           if (status === 404 || status === 410) {
             staleIds.push(sub.id);
+          } else {
+            console.error("Push delivery failure:", status ?? "unknown", err);
           }
         }
       }),
